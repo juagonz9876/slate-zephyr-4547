@@ -1,6 +1,7 @@
 // The rules for tabs: who owes money, lending, payments, write-offs and gifts. No screen or storage code.
 //
-// state.people      [{ id, name }]
+// state.people      [{ id, name, terms? }]
+//   terms           { text, date, dueDate }, what was agreed. A note for statements only: no amount depends on it. dueDate can be null.
 // state.tabEntries  one record per charge, payment, writeoff or gift. Amounts are always above zero.
 //   charge, gift    envelopeId is where the money came from. A charge can have null: "just record it".
 //   payment         parts: [{ chargeId, cents, envelopeId }], which charge it covers and where the money went
@@ -221,6 +222,62 @@ export function renamePerson(state, id, name) {
   return person;
 }
 
+// ---------- Agreed terms, for statements ----------
+// One note per person. Like entries, it keeps its earlier versions in `edits`, and a deleted one can be brought back.
+
+const TERMS = ['text', 'date', 'dueDate', 'voided'];
+
+export function getTerms(state, personId) {
+  return getPerson(state, personId).terms ?? fail(say.noEntry);
+}
+
+function changeTerms(state, terms, next) {
+  if (!state.settings.features.statements) fail(t.statement.errors.off);
+  const before = Object.fromEntries(TERMS.filter((k) => terms[k] !== undefined).map((k) => [k, terms[k]]));
+  const after = { ...before, ...next };
+  if (TERMS.every((k) => before[k] === after[k])) return terms;
+  terms.edits = [...(terms.edits ?? []), { at: new Date().toISOString(), ...before }];
+  Object.assign(terms, after, { edited: true });
+  if (!terms.voided) delete terms.voided;
+  return terms;
+}
+
+function readTerms({ text, date, dueDate = null, today }) {
+  const errors = t.statement.errors;
+  if (!text?.trim()) fail(errors.text);
+  if (!isDate(date)) fail(errors.date);
+  if (date > today) fail(say.future);
+  if (dueDate !== null && !isDate(dueDate)) fail(errors.due);
+  if (dueDate !== null && dueDate < date) fail(errors.dueEarly);
+  return { text: text.trim().replace(/\r\n?/g, '\n'), date, dueDate, voided: undefined };
+}
+
+export function addTerms(state, personId, input) {
+  if (!state.settings.features.statements) fail(t.statement.errors.off);
+  const person = getPerson(state, personId);
+  if (person.terms) fail(t.statement.errors.exists);
+  const { voided, ...fields } = readTerms(input);
+  person.terms = { ...fields, edited: false, createdAt: new Date().toISOString() };
+  return person.terms;
+}
+
+export function editTerms(state, personId, input) {
+  const terms = getTerms(state, personId);
+  if (terms.voided) fail(say.editDeleted);
+  return changeTerms(state, terms, readTerms(input));
+}
+
+export function voidTerms(state, personId) {
+  return changeTerms(state, getTerms(state, personId), { voided: true });
+}
+
+/** Takes back the last change: deleted terms come back, edited ones return to what they said before. */
+export function undoTerms(state, personId) {
+  const terms = getTerms(state, personId);
+  const { at, ...was } = terms.edits?.at(-1) ?? fail(say.noEarlier);
+  return changeTerms(state, terms, { voided: undefined, ...was });
+}
+
 // ---------- Loans and gifts ----------
 
 function checkSource(state, { kind, envelopeId, note }) {
@@ -396,13 +453,16 @@ export function verifyTabs(state) {
   const ok = (test, what) => { if (!test) throw new Error(`tabs: ${what}`); };
   const cents = (n) => Number.isSafeInteger(n) && n > 0 && n <= MAX_CENTS;
   const isId = (v) => typeof v === 'string' && /^[\w-]{1,80}$/.test(v);
+  const goodTerms = (v) => typeof v?.text === 'string' && v.text.trim() && isDate(v.date) && [undefined, true].includes(v.voided)
+    && (v.dueDate === null || (isDate(v.dueDate) && v.dueDate >= v.date));
   ok(Array.isArray(state.people) && Array.isArray(state.tabEntries), 'lists');
-  ok(typeof state.settings.features.lending === 'boolean', 'switch');
+  ok(['lending', 'statements'].every((f) => typeof state.settings.features[f] === 'boolean'), 'switch');
   const envelopes = new Map(state.envelopes.map((e) => [e.id, e]));
   const people = new Set();
   for (const p of state.people) {
     ok(isId(p.id) && !people.has(p.id) && typeof p.name === 'string' && p.name.trim(), 'person');
     people.add(p.id);
+    if (p.terms !== undefined) for (const v of [p.terms, ...(p.terms?.edits ?? [])]) ok(goodTerms(v), 'agreed terms');
   }
 
   const entries = new Map();

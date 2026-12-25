@@ -50,6 +50,9 @@ export function shortDate(iso) {
   return `${MONTHS[m - 1]} ${d}`;
 }
 
+/** "Dec 25, 2026", for anything read on another day or by someone else. */
+export const fullDate = (iso) => `${shortDate(iso)}, ${iso.slice(0, 4)}`;
+
 export function previousMonth(month) {
   const [y, m] = month.split('-').map(Number);
   return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;

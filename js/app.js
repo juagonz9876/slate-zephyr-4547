@@ -15,12 +15,12 @@ import {
 } from './vault.js';
 import { suggestPassphrase } from './words.js';
 import { tabActions } from './tab-actions.js';
-import { moneyOut, personTab } from './tab-views.js';
+import { owedToMe, personTab } from './tab-views.js';
 import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -207,8 +207,9 @@ function render() {
     settings: () => V.settings(state, today, VERSION, session.level),
     envelope: () => V.envelope(state, id, today, limit),
     history: () => V.history(state, filter, today, limit),
-    'money-out': () => B.hasFeature(state, 'lending') && moneyOut(state, today),
+    'owed-to-me': () => B.hasFeature(state, 'lending') && owedToMe(state, today),
     person: () => B.hasFeature(state, 'lending') && personTab(state, id, today),
+    statement: () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'statements') && lending.statement(id),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
@@ -218,7 +219,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'money-out': 'home', person: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -331,6 +332,7 @@ function lock(takenOver = false) {
   photo = null;
   payForm = newPayForm();
   Object.assign(filter, noFilter);
+  lending.startOver();
   closeSheet();
   sheet.innerHTML = '';
   $('#toast').textContent = '';
@@ -549,10 +551,10 @@ const amountFrom = (data, key = 'amount') => {
 
 /** Saves a change and says so. `undo` gets the change's result and returns the change that takes it back. */
 async function finish(change, message, undo = null) {
-  const money = (s) => JSON.stringify([s?.history, s?.tabEntries]);
-  const before = money(state);
+  const undoable = (s) => JSON.stringify([s?.history, s?.tabEntries, s?.people]);
+  const before = undoable(state);
   const result = await commit(change);
-  const same = before === money(state);
+  const same = before === undoable(state);
   closeSheet();
   if (!state) return;
   render();
@@ -889,7 +891,7 @@ const actions = {
   },
 };
 
-const lending = tabActions({ budget: () => state, today: () => today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut });
+const lending = tabActions({ budget: () => state, today: () => today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut, toast, exportFile, shareText });
 Object.assign(actions, lending.actions);
 const losesTabs = () => (state?.people.length ? t.losesTabs(state.people.length) : '');
 
@@ -926,6 +928,19 @@ async function exportFile(file) {
   }
   download(file);
   return true;
+}
+
+/** Opens the iPhone share menu with a message, or copies it on a computer. Returns 'shared', 'copied' or null if the person backed out. */
+async function shareText(text) {
+  pickingAt = Date.now();
+  try {
+    if (navigator.maxTouchPoints > 0 && navigator.share) { await navigator.share({ text }); return 'shared'; }
+    await navigator.clipboard.writeText(text);
+    return 'copied';
+  } catch (error) {
+    if (error.name === 'AbortError') return null;
+    throw new B.BudgetError(t.statement.errors.share);
+  }
 }
 
 function download(file) {
@@ -1061,6 +1076,7 @@ document.addEventListener('change', async (event) => {
       el.dataset.touched = '1';
       syncForm(el.form);
     }
+    if (el.dataset.show) lending.show(el.dataset.show, el.checked, route().split('/')[1]);
     if (el.dataset.feature) {
       const { feature } = el.dataset;
       try { await commit((s) => B.setFeature(s, feature, el.checked, today)); } finally { render(); }
@@ -1192,7 +1208,7 @@ async function postPayouts() {
     <button type="button" class="btn main" data-act="close">OK</button>`);
 }
 
-addEventListener('hashchange', () => { limit = 50; closeSheet(); render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { limit = 50; lending.startOver(); closeSheet(); render(); scrollTo(0, 0); });
 
 // Coming back to the app on a later day: refresh the date and check payouts.
 document.addEventListener('visibilitychange', async () => {

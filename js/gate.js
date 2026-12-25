@@ -102,6 +102,7 @@ export const FEATURES = {
   weekly: ['Budget periods', 'See what you spent this week, two weeks or month. The count starts over each period.'],
   reset: ['Leftover money', 'When a budget period ends, offers to move unspent money to an envelope you choose. It always asks first.'],
   lending: t.feature,
+  statements: t.statementFeature,
 };
 
 const toggle = (id, details) => h`<div class="card"><label class="check"><input type="checkbox" name="${id}">

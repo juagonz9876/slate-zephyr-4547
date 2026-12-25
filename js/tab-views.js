@@ -1,7 +1,7 @@
 // Screens and forms for tabs and lending. Every word comes from text.js.
 
 import { showDate } from './dates.js';
-import { activeEnvelopes, getEnvelope } from './engine.js';
+import { activeEnvelopes, getEnvelope, hasFeature } from './engine.js';
 import { h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import {
@@ -21,20 +21,23 @@ export function limitNotice(person, cents) {
   return h`<div class="notice ${level > 1 ? 'alert' : ''}"><strong>${(level > 1 ? t.overLimit : t.nearLimit)(person.name, formatMoney(cents))}</strong> ${t.limitWhy}</div>`;
 }
 
+const owedAfter = (state, x, cents) => (cents === undefined ? '' : t.owedAfter(getPerson(state, x.personId).name, formatMoney(cents)));
+
 const chargeRow = (state, info, today, balance) => {
   const { charge, open } = info;
-  return h`<li><button class="row" data-act="tab-entry" data-id="${charge.id}"><span class="grow">
+  const status = statusOf(info);
+  return h`<li><button class="row ${status === 'written' ? 'void' : ''}" data-act="tab-entry" data-id="${charge.id}"><span class="grow">
       <span class="title">${charge.note}</span>
-      <span class="sub">${[showDate(charge.date, today), envelopeName(state, charge.envelopeId), balance === undefined ? '' : t.balance(formatMoney(balance))].filter(Boolean).join(' · ')}
-        <span class="tag">${t.status[statusOf(info)]}</span>${charge.edited ? h` <span class="tag">${t.edited}</span>` : ''}</span></span>
+      <span class="sub">${[showDate(charge.date, today), envelopeName(state, charge.envelopeId), owedAfter(state, charge, balance)].filter(Boolean).join(' · ')}
+        <span class="tag">${t.status[status]}</span>${charge.edited ? h` <span class="tag">${t.edited}</span>` : ''}</span></span>
     <span class="num amount-side">${formatMoney(charge.amountCents)}${open && open !== charge.amountCents ? h`<span class="sub">${t.left(formatMoney(open))}</span>` : ''}</span></button></li>`;
 };
 
-// ---------- Money out ----------
+// ---------- Owed to me ----------
 
 const SHOWN = 5;
 
-export function moneyOut(state, today) {
+export function owedToMe(state, today) {
   const all = openCharges(state).reverse();
   const cards = state.people.map((person) => {
     const charges = all.filter((c) => c.charge.personId === person.id);
@@ -47,10 +50,10 @@ export function moneyOut(state, today) {
   const owing = cards.filter((c) => c.owed).sort((a, b) => b.owed - a.owed);
   const settled = cards.filter((c) => !c.owed);
   return h`${back('home', t.home)}
-    <section class="hero"><h1>${t.moneyOut}</h1><p class="muted">${t.totalOwed}</p>
+    <section class="hero"><h1>${t.owedToMe}</h1><p class="muted">${t.totalOwed}</p>
       <span class="big num">${formatMoney(totalOwed(state))}</span><p class="muted">${t.notSpendable}</p>
       <button class="btn main" style="margin-top:14px" data-act="lend">${t.addToTab}</button></section>
-    ${state.people.length ? '' : h`<div class="card muted">${t.emptyMoneyOut}</div>`}
+    ${state.people.length ? '' : h`<div class="card muted">${t.emptyOwed}</div>`}
     ${owing.map(card)}
     ${settled.length ? h`<h2>${t.settled}</h2>${settled.map(card)}` : ''}`;
 }
@@ -63,7 +66,7 @@ function eventRow(state, x, today, balance) {
     : x.kind === 'gift' ? envelopeName(state, x.envelopeId) : x.kind === 'charge' ? envelopeName(state, x.envelopeId)
       : x.reason === 'gift' ? t.turnedIntoGift : t.writtenOff;
   return h`<li><button class="row ${x.voided ? 'void' : ''}" data-act="tab-entry" data-id="${x.id}"><span class="grow"><span class="title">${title}</span>
-      <span class="sub">${[showDate(x.date, today), kind === title ? '' : kind, balance === undefined ? '' : t.balance(formatMoney(balance))].filter(Boolean).join(' · ')}
+      <span class="sub">${[showDate(x.date, today), kind === title ? '' : kind, owedAfter(state, x, balance)].filter(Boolean).join(' · ')}
         ${x.voided ? h`<span class="tag">${t.deleted}</span>` : x.edited ? h`<span class="tag">${t.edited}</span>` : ''}</span></span>
     <span class="num ${x.kind === 'payment' ? 'good' : ''}">${formatMoney(x.amountCents)}</span></button></li>`;
 }
@@ -80,13 +83,14 @@ export function personTab(state, id, today) {
   const covers = newest((x) => x.parts);
   const gifts = newest((x) => x.kind === 'gift');
   const lent = charges.reduce((n, c) => n + c.charge.amountCents, 0);
-  return h`${back('money-out', t.back)}
+  return h`${back('owed-to-me', t.back)}
     <section class="hero"><h1>${person.name}</h1><p class="muted">${t.owes}</p>
       <span class="big num">${formatMoney(owed)}</span>
       <p class="muted">${t.totals(formatMoney(lent), formatMoney(sum('paid')), sum('written') ? formatMoney(sum('written')) : '')}</p>
       ${owed ? h`<button class="btn main" style="margin-top:14px" data-act="pay" data-id="${id}">${t.recordPayment}</button>` : ''}
       <div class="pair" style="margin-top:10px"><button class="btn ${owed ? '' : 'main'}" data-act="lend" data-person="${id}">${t.addToTab}</button>
         ${owed ? h`<button class="btn" data-act="write-off" data-id="${id}">${t.writeOff}</button>` : ''}</div>
+      ${charges.length && hasFeature(state, 'statements') ? h`<button class="btn" style="margin-top:10px" data-act="go" data-to="statement/${id}">${t.statement.open}</button>` : ''}
       <button class="link" data-act="rename-person" data-id="${id}">${t.rename}</button></section>
     ${limitNotice(person, owed)}
     <h2>${t.charges}</h2>

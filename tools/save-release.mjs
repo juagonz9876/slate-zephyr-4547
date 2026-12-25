@@ -43,6 +43,14 @@ if (T) {
   T.voidTabEntry(s, T.addPayment(s, { ...cover, personId, amountCents: 100 }).id);
   T.writeOff(s, { ...cover, personId, amountCents: 300 });
   T.voidTabEntry(s, gift.id);
+  if (T.addTerms) { // statements exist since 1.10.0
+    B.setFeature(s, 'statements', true, DAY);
+    const terms = { text: 'Pays back $10 a month', date: '2026-12-10', dueDate: '2027-06-01', today: DAY };
+    T.addTerms(s, personId, terms);
+    T.editTerms(s, personId, { ...terms, text: 'Pays back $10 a month\nin cash' });
+    T.addTerms(s, gift.personId, { ...terms, dueDate: null });
+    T.voidTerms(s, gift.personId);
+  }
 }
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);

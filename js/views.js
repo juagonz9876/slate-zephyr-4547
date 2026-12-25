@@ -112,7 +112,7 @@ export function home(state, today) {
         <button class="btn main" data-act="purchase">Add purchase</button>
         ${quickButtons(state)}
         <button class="btn" style="margin-top:10px" data-act="afford">Can I afford this?</button>
-        ${lentOn ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="money-out"><span>${t.moneyOut}</span><span class="muted">${totalOwed(state) ? t.owedToYou(formatMoney(totalOwed(state))) : t.nobodyOwes}</span></button>` : ''}` : h`<h1>Home</h1>`}
+        ${lentOn ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="owed-to-me"><span>${t.owedToMe}</span><span class="muted">${totalOwed(state) ? formatMoney(totalOwed(state)) : t.nobodyOwes}</span></button>` : ''}` : h`<h1>Home</h1>`}
     </section>
     <h2 style="margin-top:8px">Envelopes</h2>
     ${envelopes.length ? '' : h`<div class="card stack"><p>An envelope holds money for one purpose, such as groceries or a trip.</p>

@@ -20,6 +20,7 @@ The owner is not a professional developer, so explain things in plain language.
     version in a real browser and compares balances, history, settings, photos and old backups.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
+  - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
   - After committing a version for upload, run `node tools/save-release.mjs` and commit the file it adds to `tests/saved`. Never edit or delete those files.
 - **All user data stays on the device.** The app makes no network requests except for its own files.
 - **Money is stored as integer cents, never floats.** Turn text into cents only with `parseMoney`.
@@ -28,6 +29,9 @@ The owner is not a professional developer, so explain things in plain language.
 ## Run and test (nothing to install; needs Node 22+)
 - Run: `node tools/serve.mjs`, then open http://localhost:8080. Encryption needs https or localhost, so not over plain Wi-Fi.
 - Test: `node --test tests/*.test.mjs`
+- **Browser checks never save to the real Downloads folder.** Every check in a real browser, including one-off scripts outside this repo, must
+  open Chrome with `openBrowser()` from `tools/browser.mjs` and end with `close()`. It sends saved files, such as backups, to a temporary
+  folder and deletes it afterwards. Never start Chrome another way. Test files in Downloads look just like someone's real backups.
 - **After changing any app file: `node tools/stamp.mjs`.** Installed phones only update when the stamp in `sw.js`
   changes. A test fails if you forget. New app files must be added to `FILES` in `sw.js`.
 
@@ -39,6 +43,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/engine.js` | Every money rule. No screen or storage code. |
 | `js/tabs.js` | Every rule for tabs: who owes what, lending, payments, write-offs, gifts, and `verifyTabs()` |
 | `js/tab-views.js`, `js/tab-actions.js` | Screens, forms and buttons for tabs |
+| `js/statement.js` | What a statement says: one list of parts, from which the preview, the PDF and the text message are all made |
+| `js/statement-views.js` | The statement screen and the form for agreed terms. Its buttons are in `js/tab-actions.js` |
+| `js/pdf.js` | Writes the PDF by hand, with no library |
 | `js/text.js` | The words for everything added since 1.9.0, by language |
 | `js/search.js` | The one search used by History and Spending, and the names of entry types |
 | `js/money.js`, `js/dates.js` | Cents and calendar-date helpers |
@@ -60,6 +67,12 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   `js/tabs.js` describes the records. The tab entry is the original; `syncHistory()` keeps its `lend`, `repaid` or `gift` history entries
   equal to it (same `groupId`), so both sides always change together. Never change one side alone. What is owed and lent out is added up, never stored.
 - `verifyTabs()` checks the raw tab records before every save and on every restore. Extend it, and its list of damages in `tests/tabs.test.mjs`, for every new kind of entry.
+- Statements (since 1.10.0, `settings.features.statements`, off until turned on in Settings, and it turns on tabs too). What is ticked is never saved.
+  The envelope starts unticked every time. Money left out of the lists is still added up in one line, so a statement can't mislead about the total.
+  Every statement carries the note that it is a record, not legal or tax advice. Keep the person's name out of the file name and the PDF's own details.
+- Agreed terms are `terms` on a person: text, date and optional due date. No amount depends on them. They keep earlier versions in `edits` and can be deleted and brought back, like entries.
+- The PDF uses Helvetica, which is not stored in the file. Lines with other characters, such as emoji, become small pictures with the real text attached.
+  Don't use the iPhone's Print command: old reports say it shows blank pages in Home Screen apps. Nothing may be awaited between the tap and `navigator.share`.
 - An envelope with open loans can't be archived, tabs can't be switched off while someone owes money, and no undo may reopen a loan in an archived envelope.
 - An error with `links` opens a sheet with buttons to where it can be fixed (`showLinks`).
 - "Just record it" is a charge with `envelopeId: null`, for money owed from before the app. Write-offs and these charges have no history entry, so they show only on the tab.
@@ -115,6 +128,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 ## Stage plan
 - **Stage 1 (built):** envelopes, optional features, payday split, recurring payouts, budget periods, leftover money, spending log, history, appearance, offline install,
   passcode lock, encrypted storage and backups.
-- **Tabs and lending (built, 1.9.0):** lending, payments, gifts, write-offs, Money out and the $10,000 warning.
+- **Tabs and lending (built, 1.9.0):** lending, payments, gifts, write-offs, Owed to me (called Money out in 1.9.0) and the $10,000 warning.
+- **Statements (built, 1.10.0):** a person's tab as a PDF or text message, with optional agreed terms.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

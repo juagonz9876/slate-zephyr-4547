@@ -3,6 +3,9 @@
 import { getEnvelope, voidEntry } from './engine.js';
 import { h } from './html.js';
 import { formatMoney } from './money.js';
+import { canvasPainter, makePdf } from './pdf.js';
+import { buildStatement, showAtFirst, statementText } from './statement.js';
+import { statement, statementPreview, termsSheet } from './statement-views.js';
 import * as T from './tabs.js';
 import * as W from './tab-views.js';
 import { t } from './text.js';
@@ -19,8 +22,10 @@ function readCover(data, amountFrom, { blankIsAll = false } = {}) {
   return data.has('toId') ? { ...input, toId: data.get('toId'), fallbackId: data.get('fallbackId') } : input;
 }
 
-export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut }) {
+export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut, toast, exportFile, shareText }) {
   let form = null; // the payment form that is open: whose it is, and the payment being changed
+  let showing = showAtFirst(); // what is ticked on the statement screen. It is never saved.
+  let termsOf = null; // whose agreed terms are open
   const remove = (x) => (s) => T.voidTabEntry(s, x.id);
   const takeBack = (id) => () => (s) => T.undoTabEntry(s, id);
 
@@ -104,7 +109,46 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
       tryOut(change);
       if (await ask(t.deleteTitle, `${goesTo(change)} ${t.deleteStays}`, t.deleteYes, true) && await okBelowZero(change)) await finish(change, t.removed, takeBack(id));
     },
+    terms({ id }) {
+      const { terms } = T.getPerson(budget(), id);
+      termsOf = id;
+      const back = () => (s) => T.undoTerms(s, id);
+      openForm(!terms ? t.statement.addTerms : terms.voided ? t.statement.deletedTerms : t.statement.editTerms, termsSheet(terms, today()), async (data) => {
+        if (terms?.voided) return;
+        const input = { text: data.get('text'), date: data.get('date'), dueDate: data.get('dueDate') || null, today: today() };
+        if (terms) await finish((s) => T.editTerms(s, id, input), t.statement.termsSaved, back);
+        else await finish((s) => T.addTerms(s, id, input), t.statement.termsSaved, () => (s) => T.voidTerms(s, id));
+      });
+    },
+    async 'terms-delete'() {
+      const id = termsOf;
+      if (await ask(t.deleteTitle, t.statement.deleteStays, t.deleteYes, true)) await finish((s) => T.voidTerms(s, id), t.removed, () => (s) => T.undoTerms(s, id));
+    },
+    'terms-back'() {
+      const id = termsOf;
+      return finish((s) => T.undoTerms(s, id), t.isBack, () => (s) => T.voidTerms(s, id));
+    },
+    // Nothing may wait before the share menu opens, because iPhones only allow it right after a tap.
+    async 'statement-pdf'({ id }) {
+      const bytes = makePdf(buildStatement(budget(), id, showing, today()), canvasPainter());
+      if (await exportFile(new File([bytes], `statement-${today()}.pdf`, { type: 'application/pdf' }))) toast(t.statement.pdfDone);
+    },
+    async 'statement-text'({ id }) {
+      const how = await shareText(statementText(buildStatement(budget(), id, showing, today())));
+      if (how) toast(how === 'copied' ? t.statement.textCopied : t.statement.textDone);
+    },
     'tab-back': ({ id }) => save((s) => T.undoTabEntry(s, id), t.isBack, () => (s) => T.voidTabEntry(s, id)),
   };
-  return { actions, preview };
+  return {
+    actions,
+    preview,
+    statement: (id) => statement(budget(), id, showing, today()),
+    /** Ticks or unticks a part of the statement on screen. */
+    show(key, on, id) {
+      showing[key] = on;
+      document.querySelector('#statement-preview').innerHTML = statementPreview(budget(), id, showing, today());
+    },
+    /** Every statement starts with the same ticks, so the envelope is never shown by accident. */
+    startOver() { showing = showAtFirst(); },
+  };
 }

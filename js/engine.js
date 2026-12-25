@@ -7,7 +7,7 @@ import { MAX_DIM, MODES, defaultLook } from './theme.js';
 import { refuseIfLent, refuseIfOwed, tabEntryOf, undoTabEntry, verifyTabs, voidTabEntry } from './tabs.js';
 import { t } from './text.js';
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -465,6 +465,8 @@ export function setFeature(state, name, on, today) {
     const { features } = state.settings;
     features[name] = on;
     if (name === 'weekly' && !on) features.reset = false; // leftovers need budget periods
+    if (name === 'lending' && !on) features.statements = false; // statements need tabs
+    if (name === 'statements' && on) features.lending = true;
     if (name === 'reset' && on) {
       features.weekly = true;
       startReset(state, today);
@@ -728,7 +730,7 @@ export function openSaved(text) {
     if (saved.schemaVersion > SCHEMA_VERSION) throw new BudgetError('Your data was saved by a newer version of the app. Close the app fully and open it again to get the newest version.');
     const next = upgrade(structuredClone(saved));
     checkState(next);
-    const facts = (s) => JSON.stringify([s.history, s.categories, s.scheduledPayouts, s.isSample, s.settings.spendingEnvelopeId,
+    const facts = (s) => JSON.stringify([s.history, s.categories, s.scheduledPayouts, s.isSample, s.settings.spendingEnvelopeId, s.people ?? [], s.tabEntries ?? [],
       s.envelopes.map(({ cushion, ...rest }) => rest)]);
     if (facts(next) !== facts(saved)) throw new Error('the update changed the budget');
     return next;
@@ -758,6 +760,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 4) s = from4to5(s);
   if (s?.schemaVersion === 5) s = { ...s, schemaVersion: 6, quickAdds: [] }; // version 6 added quick-add buttons and transfers
   if (s?.schemaVersion === 6) s = from6to7(s);
+  if (s?.schemaVersion === 7) s = from7to8(s);
   return s;
 }
 
@@ -813,6 +816,12 @@ function from4to5(s) {
 function from6to7(s) {
   if ('people' in s || 'tabEntries' in s) throw new Error('version 6 data can’t have tabs'); // never overwrite something unexpected
   return { ...s, schemaVersion: 7, people: [], tabEntries: [], settings: { ...s.settings, features: { ...s.settings.features, lending: false } } };
+}
+
+/** Version 8 added statements, switched off, and people can have agreed terms. Nobody has any yet, so people stay as they are. */
+function from7to8(s) {
+  if ('statements' in s.settings.features || s.people.some((p) => 'terms' in p)) throw new Error('version 7 data can’t have statements'); // never overwrite something unexpected
+  return { ...s, schemaVersion: 8, settings: { ...s.settings, features: { ...s.settings.features, statements: false } } };
 }
 
 export function checkState(s) {

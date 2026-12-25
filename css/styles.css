@@ -71,10 +71,11 @@ button { border: 0; background: none; cursor: pointer; touch-action: manipulatio
 .field { display: block; }
 .field > span, .field > label > span, legend { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; padding: 0; }
 .field > small { display: block; margin-top: 6px; color: var(--muted); font-size: 14px; }
-input:not([type=checkbox]):not([type=radio]), select {
+input:not([type=checkbox]):not([type=radio]), select, textarea {
   width: 100%; min-width: 0; min-height: 52px; padding: 12px 14px; border-radius: 14px;
   border: 1px solid var(--line); background-color: var(--field); appearance: none; -webkit-appearance: none;
 }
+textarea { display: block; resize: vertical; }
 input[type=date] { text-align: left; }
 input::-webkit-date-and-time-value { text-align: left; }
 select {
@@ -146,6 +147,18 @@ button.row:active { background: var(--raised); }
 .amount-side { text-align: right; }
 .meter { height: 6px; border-radius: 3px; background: var(--track); margin-top: 8px; overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
+
+/* A statement, as it will be shared */
+.statement { margin-bottom: 12px; overflow-wrap: anywhere; }
+.statement h2 { margin: 0 0 4px; }
+.statement h3 { margin: 18px 0 6px; }
+.statement p, .as-typed { white-space: pre-line; }
+.statement p + p { margin-top: 6px; }
+.statement .line { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.statement .line small { display: block; font-size: 14px; color: var(--muted); }
+.statement .total { font-weight: 700; font-size: 19px; }
+.statement h2 + p { margin-bottom: 10px; }
+.statement .small { margin-top: 16px; }
 
 /* Weekly breakdown */
 .bar { margin-top: 12px; }

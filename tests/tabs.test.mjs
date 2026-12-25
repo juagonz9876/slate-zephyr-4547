@@ -58,7 +58,7 @@ test('tabs: lent money is never in Left to spend or "Can I afford this?"', () =>
   assert.equal(B.leftToSpend(s).cents, 5000);
   assert.equal(B.canAfford(s, SPEND, 6000).enough, false);
   assert.match(String(V.envelope(s, SPEND, DAY, 9)), /\$50\.00 available, \$150\.00 lent out/);
-  assert.match(String(V.home(s, DAY)), /\$150\.00 lent out[\s\S]*|\$150\.00 owed to you/);
+  assert.match(String(V.home(s, DAY)), /Owed to me<\/span><span class="muted">\$150\.00/);
 });
 
 test('tabs: "just record it" owes money without touching an envelope', () => {
@@ -237,7 +237,7 @@ test('switch: starts off, changes nothing while off, and can’t hide open loans
   const s = budget(false);
   assert.equal(newBudget(DAY, { envelopes: [{ key: 'fun' }] }).settings.features.lending, false);
   refused(s, (c) => lend(c, 'Sam'), /Turn on Tabs and lending/);
-  assert.doesNotMatch(String(V.home(s, DAY)), /money-out|lent out/);
+  assert.doesNotMatch(String(V.home(s, DAY)), /owed-to-me|lent out/);
   B.setFeature(s, 'lending', true, DAY);
   const x = lend(s, 'Sam');
   assert.throws(() => B.setFeature(s, 'lending', false, DAY), (e) => /Sam still owes \$400\.00/.test(e.message) && e.links.length === 1);
@@ -266,12 +266,12 @@ test('$10,000 warning: starts at $8,000, is stronger above $10,000, and adds up 
   assert.doesNotMatch(String(W.personTab(s, x.personId, DAY)), /10,000/);
   lend(s, 'Sam', { amountCents: 10000 });
   assert.match(String(W.personTab(s, x.personId, DAY)), /close to \$10,000/);
-  assert.match(String(W.moneyOut(s, DAY)), /close to \$10,000/);
+  assert.match(String(W.owedToMe(s, DAY)), /close to \$10,000/);
   lend(s, 'Sam', { envelopeId: null, amountCents: 250000 });
   assert.match(String(W.personTab(s, x.personId, DAY)), /more than \$10,000[\s\S]*not tax advice/);
 });
 
-test('Money out: the total, each person, the envelope and the status of every charge', () => {
+test('Owed to me: the total, each person, the envelope and the status of every charge', () => {
   const s = budget();
   const a = lend(s, 'Sam');
   lend(s, 'Riley', { amountCents: 1000, note: 'Lunch', envelopeId: null });
@@ -279,8 +279,8 @@ test('Money out: the total, each person, the envelope and the status of every ch
   lend(s, 'Kim', { amountCents: 500, note: 'Snack', kind: 'gift' });
   pay(s, a.personId, 100);
   off(s, c.personId, null);
-  const text = String(W.moneyOut(s, DAY)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  assert.match(text, /Money out Owed to you in total \$409\.00/);
+  const text = String(W.owedToMe(s, DAY)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(text, /Owed to me In total \$409\.00/);
   assert.match(text, /Sam \$399\.00 Car part .*Savings Partly paid \$400\.00 \$399\.00 left/);
   assert.match(text, /Riley \$10\.00 Lunch .*No envelope Open/);
   assert.match(text, /Nothing owed Kim \$0\.00 Ticket .*Savings Written off/);
@@ -292,6 +292,27 @@ test('one tab: the running balance follows the dates', () => {
   const b = lend(s, 'Sam', { date: '2026-12-10', amountCents: 5000, note: 'Lunch' });
   const p = pay(s, a.personId, 8000, { date: '2026-12-05' });
   assert.deepEqual([...T.runningBalances(s, a.personId)], [[a.id, 20000], [p.id, 12000], [b.id, 17000]]);
+  const page = String(W.personTab(s, a.personId, DAY));
+  for (const after of ['Dec 2 · Savings · Sam owed $200.00 after this', 'Dec 10 · Savings · Sam owed $170.00 after this', 'Into Savings · Sam owed $120.00 after this']) assert.ok(page.includes(after), after);
+  assert.doesNotMatch(page, /Balance/);
+});
+
+test('written off: charges are crossed out like deleted entries, but only once nothing is left', () => {
+  const s = budget();
+  const a = lend(s, 'Sam');
+  const crossed = (x) => [W.personTab(s, a.personId, DAY), W.owedToMe(s, DAY)].map((page) => new RegExp(`class="row void" data-act="tab-entry" data-id="${x.id}"`).test(page));
+  const w = off(s, a.personId, 100);
+  assert.deepEqual(crossed(a), [false, false]);
+  const rest = off(s, a.personId, null);
+  assert.deepEqual(crossed(a), [true, true]);
+  T.voidTabEntry(s, rest.id);
+  assert.deepEqual(crossed(a), [false, false]);
+  T.undoTabEntry(s, rest.id);
+  assert.deepEqual(crossed(a), [true, true]);
+  T.voidTabEntry(s, w.id);
+  T.voidTabEntry(s, rest.id);
+  pay(s, a.personId, 40000);
+  assert.deepEqual(crossed(a), [false, false]); // paid back is not crossed out
 });
 
 test('search: finds loans, payments and gifts by person, kind and note', () => {
@@ -312,7 +333,7 @@ test('forms: every form shows up and names can never run as code', () => {
   const w = off(s, x.personId, 100);
   const g = lend(s, '<img src=x>', { kind: 'gift', amountCents: 5 });
   const input = { amountCents: 500, which: 'oldest', toId: 'source', fallbackId: SPEND, date: DAY };
-  const pages = [W.moneyOut(s, DAY), W.personTab(s, x.personId, DAY), W.lendSheet(s, {}, DAY), W.paymentSheet(s, x.personId, DAY), W.writeOffSheet(s, x.personId, DAY),
+  const pages = [W.owedToMe(s, DAY), W.personTab(s, x.personId, DAY), W.lendSheet(s, {}, DAY), W.paymentSheet(s, x.personId, DAY), W.writeOffSheet(s, x.personId, DAY),
     W.renameSheet(s.people[0]), W.paymentPreview(s, x.personId, input), ...[x, p, w, g].map((e) => W.tabEntrySheet(s, e, DAY))];
   T.voidTabEntry(s, g.id);
   pages.push(W.tabEntrySheet(s, g, DAY), V.home(s, DAY), V.envelope(s, SAVE, DAY, 9));

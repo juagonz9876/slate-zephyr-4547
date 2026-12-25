@@ -13,18 +13,17 @@ export const TEXT = {
     giftTo: (name) => `Gift to ${name}`,
 
     // Home and envelopes
-    moneyOut: 'Money out',
-    owedToYou: (amount) => `${amount} owed to you`,
+    owedToMe: 'Owed to me',
     nobodyOwes: 'Nobody owes you',
     lentOut: (amount) => `${amount} lent out`,
     available: (available, lent) => `${available} available, ${lent} lent out`,
     lendFrom: 'Lend from this envelope',
 
-    // Money out
+    // Owed to me
     home: '‹ Home',
-    totalOwed: 'Owed to you in total',
+    totalOwed: 'In total',
     notSpendable: 'This is not in Left to spend, because it may not come back.',
-    emptyMoneyOut: 'No one has a tab yet. Lend money from an envelope, or record what someone already owes you.',
+    emptyOwed: 'No one has a tab yet. Lend money from an envelope, or record what someone already owes you.',
     addToTab: 'Lend or give money',
     settled: 'Nothing owed',
     seeTab: 'See the whole tab',
@@ -32,7 +31,7 @@ export const TEXT = {
     onlyGifts: 'Gifts only',
 
     // One person's tab
-    back: '‹ Money out',
+    back: '‹ Owed to me',
     owes: 'Owes you',
     totals: (lent, paid, written) => `Charged ${lent}. Paid back ${paid}.${written ? ` Written off ${written}.` : ''}`,
     recordPayment: 'Record a payment',
@@ -43,7 +42,7 @@ export const TEXT = {
     gifts: 'Gifts',
     giftsNote: 'Gifts are never counted as owed.',
     none: 'None yet.',
-    balance: (amount) => `Balance ${amount}`,
+    owedAfter: (name, amount) => `${name} owed ${amount} after this`,
     left: (amount) => `${amount} left`,
     noEnvelope: 'No envelope',
     payment: 'Payment',
@@ -54,6 +53,66 @@ export const TEXT = {
     status: { open: 'Open', partly: 'Partly paid', paid: 'Paid', written: 'Written off' },
     deleted: 'deleted',
     edited: 'edited',
+
+    // The switch for statements, the statement itself and its agreed terms
+    statementFeature: ['Statements', 'Make a record of someone’s tab to share or save as a PDF. This also turns on Tabs and lending.'],
+    statement: {
+      open: 'Make a statement',
+      back: (name) => `‹ ${name}`,
+      title: 'Statement',
+      choose: 'What to show',
+      show: { charges: 'Charges', payments: 'Payments', writeoffs: 'Write-offs', terms: 'Agreed terms', envelope: 'The envelope each charge came from' },
+      chooseHelp: 'What they owe now is always shown. Anything you leave out is added up in one line, so the total is still right. Gifts are never included.',
+      previewTitle: 'Preview',
+      previewHelp: 'Read it before you share it. Notes appear exactly as you typed them.',
+      notPrivate: 'A statement is not encrypted.',
+      notPrivateWhy: 'Anyone who gets the file or message can read it. The app doesn’t keep a copy. The person’s name is inside, but not in the file name.',
+      sharePdf: 'Share or save as PDF',
+      shareText: 'Share as a text message',
+      pdfDone: 'Statement shared or saved',
+      textDone: 'Statement shared',
+      textCopied: 'Copied. You can paste it into a message.',
+      nothing: 'There are no charges yet, so there is nothing to put in a statement.',
+
+      // What the statement says
+      heading: (name) => `Statement for ${name}`,
+      asOf: (date) => `As of ${date}`,
+      owes: (name) => `${name} owes`,
+      charges: 'Charges',
+      payments: 'Payments',
+      writeoffs: 'Write-offs',
+      notListed: 'Other entries, not listed here',
+      from: (envelope) => `From ${envelope}`,
+      terms: 'Agreed terms',
+      agreedOn: (date) => `Agreed on ${date}`,
+      dueBy: (date) => `Due by ${date}`,
+      note: 'This is a record of entries made in a budget app. It is not legal or tax advice.',
+      page: (page, pages) => `Page ${page} of ${pages}`,
+
+      // Agreed terms
+      addTerms: 'Add agreed terms',
+      editTerms: 'Edit agreed terms',
+      deletedTerms: 'Deleted agreed terms',
+      termsHelp: 'Write down what you both agreed. This is only a note. It changes no amounts, and the app doesn’t remind you of the due date.',
+      termsText: 'What did you agree?',
+      termsHint: 'Pays back $50 a month',
+      termsDate: 'When did you agree?',
+      termsDue: 'Due date (optional)',
+      deleteTerms: 'Delete agreed terms',
+      deleteStays: 'They come off the statement. They stay here, marked deleted, and you can bring them back.',
+      termsDeleted: 'These were deleted, so they aren’t on the statement.',
+      termsWas: (text, date, due) => `Was “${text}”, agreed on ${date}${due ? `, due by ${due}` : ''}`,
+      termsSaved: 'Agreed terms saved',
+      errors: {
+        off: 'Turn on Statements in Settings first.',
+        text: 'Write down what you agreed.',
+        date: 'Pick the date you agreed on this.',
+        due: 'Pick a valid due date, or leave it empty.',
+        dueEarly: 'The due date can’t be before the date you agreed.',
+        exists: 'There are agreed terms already. Edit those, or bring them back.',
+        share: 'That could not be shared. Try “Share or save as PDF” instead.',
+      },
+    },
 
     // The tax warning
     nearLimit: (name, amount) => `${name} owes you ${amount}, which is close to $10,000.`,

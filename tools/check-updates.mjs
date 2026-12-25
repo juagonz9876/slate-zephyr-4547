@@ -1,35 +1,35 @@
 // The data safety rule, checked in a real browser: installs every released version, saves made-up data with it, and updates
 // it to the files in this folder. Run it before every upload: node tools/check-updates.mjs
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCHEMA_VERSION } from '../js/engine.js';
 import { openBrowser, serve } from './browser.mjs';
+import { releases } from './releases.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const saved = join(root, 'tests/saved');
 const versionIn = (folder) => readFileSync(join(folder, 'js/app.js'), 'utf8').match(/VERSION = '([^']+)'/)[1];
 const stampIn = (folder) => readFileSync(join(folder, 'sw.js'), 'utf8').match(/STAMP = '([^']+)'/)[1];
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1e8 });
 
 // Data that makes one update step stop with an error, by the data version it leads to. Add a line for every new step.
-const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"]];
+const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"], [8, "s.settings.features.statements='unexpected'"]];
 
+// Old versions are unpacked before any browser opens: this blocks the script, and a waiting browser would seem not to start.
+const temporary = mkdtempSync(join(tmpdir(), 'budget-old-'));
+process.once('exit', () => rmSync(temporary, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 function checkout(commit) {
-  const folder = mkdtempSync(join(tmpdir(), 'budget-old-'));
-  for (const file of git('ls-tree', '-r', '--name-only', commit).toString().trim().split('\n').filter((f) => !f.startsWith('tests/'))) {
-    mkdirSync(dirname(join(folder, file)), { recursive: true });
-    writeFileSync(join(folder, file), git('show', `${commit}:${file}`));
-  }
+  const folder = join(temporary, commit);
+  mkdirSync(folder);
+  execFileSync('tar', ['-xf', '-'], { cwd: folder, input: git('-c', 'core.autocrlf=false', 'archive', '--format=tar', commit), maxBuffer: 1e8 });
   return folder;
 }
 
-async function check({ version, commit, state, backup, passcode }, port) {
+async function check({ version, state, backup, passcode }, old, port) {
   const results = [];
   const ok = (name, value) => results.push([value === true, `${version}: ${name}`, value]);
-  const old = checkout(commit);
   const page = await openBrowser(`http://localhost:${port}/`);
   const { run, load } = page;
   let server = await serve(old, port);
@@ -73,6 +73,7 @@ async function check({ version, commit, state, backup, passcode }, port) {
     const added = after.state.history.at(-1);
     ok('all earlier history is untouched', same(after.state.history.slice(0, -1), before.state.history) && added.note === 'Bought after the update');
     ok('tabs are untouched, or start off and empty', same([after.state.people, after.state.tabEntries], [before.state.people ?? [], before.state.tabEntries ?? []]) && (before.state.settings.features.lending !== undefined || after.state.settings.features.lending === false));
+    ok('statements are as they were, or start off', after.state.settings.features.statements === (before.state.settings.features.statements ?? false));
     ok('envelopes, payouts and categories are untouched', same(after.state.envelopes.map((e) => ({ ...e, balanceCents: e.balanceCents - (e.id === added.envelopeId ? added.amountCents : 0) })), before.state.envelopes)
       && same([after.state.scheduledPayouts, after.state.categories, after.state.quickAdds], [before.state.scheduledPayouts, before.state.categories, before.state.quickAdds ?? []]));
     const lost = Object.entries(before.state.settings).filter(([k, v]) => !['reset', 'features'].includes(k) && !same(after.state.settings[k], v)).map(([k]) => k);
@@ -82,6 +83,9 @@ async function check({ version, commit, state, backup, passcode }, port) {
     await load();
     await run(unlock);
     ok('it opens again after saving in the new format', await run(`await go('history');return /Bought before the update/.test(txt())&&/Bought after the update/.test(txt())`));
+
+    await run(`await go('settings');q('[data-act=backup]').click()`);
+    ok('a new backup is saved, in the temporary folder', /^budget-backup-.*\.json$/.test(await page.savedFile(/^budget-backup-.*\.json$/)));
 
     const restore = (then) => `give('[data-restore]',new File([${JSON.stringify(JSON.stringify(backup))}],'backup.json'));await until(()=>q('#sheet [name=passcode]'));q('#sheet [name=passcode]').value='${passcode}';await submit('#sheet form');${then}`;
     const matches = `const n=(await all()).state,o=${JSON.stringify(state)};return JSON.stringify([n.history,n.scheduledPayouts])===JSON.stringify([o.history,o.scheduledPayouts])&&n.envelopes.every((e,i)=>e.balanceCents===o.envelopes[i].balanceCents)`;
@@ -103,13 +107,12 @@ async function check({ version, commit, state, backup, passcode }, port) {
   } catch (error) { ok('finished', String(error.stack).slice(0, 700)); } finally {
     await server.stop();
     await page.close();
-    rmSync(old, { recursive: true, force: true });
   }
   return results;
 }
 
-const releases = readdirSync(saved).map((f) => JSON.parse(readFileSync(join(saved, f), 'utf8')));
-const results = (await Promise.all(releases.map((r, i) => check(r, 8110 + i)))).flat();
+const folders = releases.map((r) => checkout(r.commit));
+const results = (await Promise.all(releases.map((r, i) => check(r, folders[i], 8110 + i)))).flat();
 for (const [good, name, value] of results) console.log(good ? 'ok  ' : 'FAIL', name, good ? '' : value);
 const failed = results.filter(([good]) => !good).length;
 console.log(`${results.length - failed} passed, ${failed} failed. Updated to ${versionIn(root)} from ${releases.map((r) => r.version).join(', ')}.`);

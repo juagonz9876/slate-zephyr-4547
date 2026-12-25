@@ -1,7 +1,9 @@
 // Opens the app in this computer's Chrome, hidden and with a throwaway profile, for checks that need a real browser.
+// Files the app saves, such as backups, go to `downloads` inside that profile, never to the person's Downloads folder.
+// The whole folder is deleted by close(), or when the script stops with an error.
 // Set CHROME to its path if it is installed somewhere unusual.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -23,7 +25,13 @@ export async function openBrowser(url) {
   const path = chromePath();
   if (!path) throw new Error('Chrome was not found. Set CHROME to its path.');
   const profile = mkdtempSync(join(tmpdir(), 'budget-check-'));
+  const downloads = join(profile, 'downloads');
+  mkdirSync(downloads);
   const chrome = spawn(path, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const closed = new Promise((r) => { chrome.once('exit', r); });
+  const remove = () => rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); // Windows frees files late
+  const abandoned = () => { chrome.kill(); try { remove(); } catch (error) { console.error(`Delete this folder by hand: ${profile}`, error.message); } };
+  process.once('exit', abandoned);
   const port = await new Promise((resolve, reject) => {
     let said = '';
     chrome.stderr.on('data', (d) => { said += d; const m = said.match(/ws:\/\/[^:]+:(\d+)/); if (m) resolve(m[1]); });
@@ -44,6 +52,7 @@ export async function openBrowser(url) {
   ws.onclose = () => { for (const [, no] of waiting.values()) no(new Error('Chrome closed too early')); waiting.clear(); };
   const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params })); });
   await Promise.all(['Runtime.enable', 'Page.enable'].map((m) => send(m)));
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads }); // if this fails, no check runs
   await send('Emulation.setDeviceMetricsOverride', { width: 440, height: 956, deviceScaleFactor: 1, mobile: true });
 
   const run = async (code) => {
@@ -61,10 +70,21 @@ export async function openBrowser(url) {
   };
   const close = async () => {
     await send('Browser.close').catch(() => {});
-    await wait(700);
-    try { rmSync(profile, { recursive: true, force: true }); } catch { /* the system clears temporary files later */ }
+    await Promise.race([closed, wait(10_000)]);
+    chrome.kill();
+    remove();
+    process.off('exit', abandoned);
   };
-  return { run, load, send, close, errors };
+  /** Waits for a file the page saved and gives its name. */
+  const savedFile = async (pattern) => {
+    for (let i = 0; i < 100; i++) {
+      const name = readdirSync(downloads).find((f) => pattern.test(f));
+      if (name) return name;
+      await wait(100);
+    }
+    throw new Error(`No file like ${pattern} was saved in the temporary folder`);
+  };
+  return { run, load, send, close, errors, savedFile };
 }
 
 export async function serve(folder, port) {
