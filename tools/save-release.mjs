@@ -29,6 +29,21 @@ B.setLook?.(s, { theme: 'ocean', mode: 'light', accent: '#345678', dim: 45 });
 if (B.pendingLeftover?.(s, '2027-01-08')?.leftoverCents) B.settleLeftover(s, 500, '2027-01-08');
 B.transfer?.(s, { fromId: 'env-savings', toId: 'env-spending', amountCents: 700, date: DAY, note: 'Moved over', today: DAY });
 B.saveQuickAdd?.(s, null, { name: 'Coffee', amountCents: 450, envelopeId: 'env-spending', categoryId: 'cat-food', note: '' });
+const T = await load('js/tabs.js').catch(() => null); // tabs exist since 1.9.0
+if (T) {
+  B.setFeature(s, 'lending', true, DAY);
+  const all = { date: DAY, today: DAY };
+  const cover = { ...all, which: 'oldest', toId: 'source', fallbackId: 'env-spending' };
+  const loan = T.lend(s, { ...all, newName: 'Sam', envelopeId: 'env-savings', amountCents: 3000, note: 'Car part' });
+  const { personId } = loan;
+  T.lend(s, { ...all, personId, envelopeId: null, amountCents: 5000, note: 'Owed from before' });
+  const gift = T.lend(s, { ...all, newName: 'Zoë', kind: 'gift', envelopeId: 'env-savings', amountCents: 200, note: 'Flowers' });
+  const paid = T.addPayment(s, { ...cover, personId, amountCents: 3500 });
+  T.editPayment(s, paid.id, { ...cover, amountCents: 3200, note: 'Cash' });
+  T.voidTabEntry(s, T.addPayment(s, { ...cover, personId, amountCents: 100 }).id);
+  T.writeOff(s, { ...cover, personId, amountCents: 300 });
+  T.voidTabEntry(s, gift.id);
+}
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);
 B.checkState(s);

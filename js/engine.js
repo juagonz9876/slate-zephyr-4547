@@ -4,8 +4,10 @@
 import { MAX_CENTS } from './money.js';
 import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, periodOf, previousMonth } from './dates.js';
 import { MAX_DIM, MODES, defaultLook } from './theme.js';
+import { refuseIfLent, refuseIfOwed, tabEntryOf, undoTabEntry, verifyTabs, voidTabEntry } from './tabs.js';
+import { t } from './text.js';
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -134,8 +136,8 @@ export function readMove(state, entry) {
   return { out, into, amountCents: cents(into) };
 }
 
-/** Changes one entry and the balances with it. Nothing happens if nothing is different. */
-function change(state, entry, next, at) {
+/** Changes one entry and the balances with it. Nothing happens if nothing is different. Also used by tabs.js. */
+export function change(state, entry, next, at) {
   if (Object.keys(next).every((k) => entry[k] === next[k])) return;
   const before = getEnvelope(state, entry.envelopeId);
   const after = getEnvelope(state, next.envelopeId ?? entry.envelopeId);
@@ -155,6 +157,7 @@ export const canChangeEnvelope = (entry) => ['purchase', 'deposit', 'withdrawal'
 export function editEntry(state, entryId, { amountCents, date, note, categoryId, envelopeId, today }) {
   const entry = findEntry(state, entryId);
   if (entry.voided) fail('A deleted entry can’t be edited. Bring it back first.');
+  if (tabEntryOf(state, entry)) fail(t.errors.together);
   if (isMove(entry)) fail('Both halves of a move change together.');
   needPositive(amountCents);
   notFuture(date, today);
@@ -192,6 +195,8 @@ export function editMove(state, entryId, { amountCents, date, note, fromId, toId
 /** Deletes an entry. It stays in history at $0.00, so the record is honest and it can be brought back. */
 export function voidEntry(state, entryId) {
   const entry = findEntry(state, entryId);
+  const onTab = tabEntryOf(state, entry);
+  if (onTab) { voidTabEntry(state, onTab.id); return entry; }
   const at = new Date().toISOString();
   if (!entry.voided) partsOf(state, entry).filter((h) => !h.voided).forEach((h) => change(state, h, { amountCents: 0, voided: true }, at));
   return entry;
@@ -205,6 +210,8 @@ export function voidGroup(state, groupId) {
 /** Takes back the last change to an entry: a deleted one comes back, an edited one returns to what it said before. */
 export function undoChange(state, entryId) {
   const entry = findEntry(state, entryId);
+  const onTab = tabEntryOf(state, entry);
+  if (onTab) { undoTabEntry(state, onTab.id); return entry; }
   const parts = partsOf(state, entry);
   const latest = parts.map((h) => h.edits?.at(-1)?.at ?? '').sort().at(-1);
   const changed = parts.filter((h) => (entry.voided ? h.voided : h.edits?.at(-1)?.at === latest));
@@ -221,13 +228,14 @@ export function undoChange(state, entryId) {
   return entry;
 }
 
-/** True when every envelope still equals the sum of its history. Checked before every save. */
+/** True when every envelope still equals the sum of its history, and every tab adds up. Checked before every save. */
 export function balancesHold(before, after) {
   const gaps = (state) => {
     const found = new Map(state.envelopes.map((e) => [e.id, e.balanceCents]));
     for (const h of state.history) found.set(h.envelopeId, found.get(h.envelopeId) - h.amountCents);
     return found;
   };
+  try { verifyTabs(after); } catch (error) { console.error(error); return false; }
   const old = gaps(before);
   return [...gaps(after)].every(([id, gap]) => gap === 0 || gap === old.get(id));
 }
@@ -452,6 +460,7 @@ export const hasFeature = (state, name) => (name === 'cushion'
   : state.settings.features[name]);
 
 export function setFeature(state, name, on, today) {
+  if (name === 'lending' && !on) refuseIfOwed(state);
   if (name !== 'cushion') {
     const { features } = state.settings;
     features[name] = on;
@@ -645,6 +654,7 @@ export function moveEnvelope(state, id, direction) {
 
 export function archiveEnvelope(state, id) {
   const env = getEnvelope(state, id);
+  refuseIfLent(state, env);
   if (env.balanceCents !== 0) fail('Bring the balance to $0.00 before archiving, so no money disappears from view.');
   if (state.settings.spendingEnvelopeId === id) fail('This is your main spending envelope. Choose another one in Settings first.');
   const { payday, payouts } = state.settings.features;
@@ -663,9 +673,11 @@ export function unarchiveEnvelope(state, id) {
   env.archived = false;
 }
 
-/** Clears balances and history. Envelopes, rules and categories stay as they are set up. */
+/** Clears balances, history and tabs. Envelopes, rules and categories stay as they are set up. */
 export function resetToEmpty(state, today) {
   state.history = [];
+  state.people = [];
+  state.tabEntries = [];
   state.envelopes.forEach((e) => { e.balanceCents = 0; });
   state.scheduledPayouts.forEach((p) => startAfterToday(p, today));
   state.isSample = false;
@@ -745,6 +757,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 3) s = from3to4(s);
   if (s?.schemaVersion === 4) s = from4to5(s);
   if (s?.schemaVersion === 5) s = { ...s, schemaVersion: 6, quickAdds: [] }; // version 6 added quick-add buttons and transfers
+  if (s?.schemaVersion === 6) s = from6to7(s);
   return s;
 }
 
@@ -796,6 +809,12 @@ function from4to5(s) {
   return { ...s, schemaVersion: 5, settings: { ...s.settings, lastBackupAt: s.settings.lastBackupAt ?? null, lockAfter: 'old', backupEvery: 7, passcodeChanged: false } };
 }
 
+/** Version 7 added tabs and lending. They start switched off and empty. */
+function from6to7(s) {
+  if ('people' in s || 'tabEntries' in s) throw new Error('version 6 data can’t have tabs'); // never overwrite something unexpected
+  return { ...s, schemaVersion: 7, people: [], tabEntries: [], settings: { ...s.settings, features: { ...s.settings.features, lending: false } } };
+}
+
 export function checkState(s) {
   const ok = (test, what) => { if (!test) throw new Error(what); };
   const str = (v) => typeof v === 'string';
@@ -842,6 +861,7 @@ export function checkState(s) {
   }
   ok(s.settings && (s.settings.spendingEnvelopeId === null || envIds.has(s.settings.spendingEnvelopeId)), 'settings');
   ok(['payday', 'payouts', 'weekly'].every((f) => typeof s.settings.features?.[f] === 'boolean'), 'features');
+  verifyTabs(s);
   const { reset } = s.settings;
   ok(typeof s.settings.features.reset === 'boolean' && ['all', 'fixed'].includes(reset?.mode)
     && isCents(reset.amountCents) && reset.amountCents >= 0 && isDate(reset.handledWeek)

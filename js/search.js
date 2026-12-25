@@ -2,9 +2,12 @@
 
 import { WEEKDAYS, addDays, weekday } from './dates.js';
 import { getEnvelope, sortedHistory } from './engine.js';
+import { getPerson, tabEntryOf } from './tabs.js';
+import { t } from './text.js';
 
 export const TYPE = {
   deposit: 'Money in', withdrawal: 'Money out', purchase: 'Purchase', payday: 'Payday', payout: 'Recurring payout', leftover: 'Leftover money', transfer: 'Transfer',
+  ...t.types,
 };
 
 const plain = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('’', "'");
@@ -43,8 +46,9 @@ export function matcher(state, text, today) {
   const { dates, words } = readQuery(text);
   if (!dates.length && !words.length) return () => true;
   const names = new Map([...state.envelopes, ...state.categories].map((x) => [x.id, plain(x.name)]));
+  const people = new Map(state.tabEntries.map((x) => [x.id, plain(getPerson(state, x.personId).name)]));
   return (entry) => {
-    const own = [plain(entry.note), names.get(entry.envelopeId), names.get(entry.categoryId) ?? ''];
+    const own = [plain(entry.note), names.get(entry.envelopeId), names.get(entry.categoryId) ?? '', people.get(entry.groupId) ?? ''];
     const [, month, day] = entry.date.split('-').map(Number);
     // Kinds and date words match from their start, so "day" doesn't find every Monday.
     const labels = plain([TYPE[entry.type], WEEKDAYS[weekday(entry.date)], FULL_MONTHS[month - 1], month === 9 ? 'sept' : '',
@@ -62,6 +66,12 @@ export function findEntries(state, { search = '', envelopeId = '', from = '', to
   const matches = matcher(state, search, today);
   return sortedHistory(state, (h) => (!envelopeId || h.envelopeId === envelopeId)
     && (!from || h.date >= from) && (!to || h.date <= to) && matches(h));
+}
+
+/** What a row says it is. Loans, repayments and gifts also name the person. */
+export function entryLabel(state, entry) {
+  const onTab = tabEntryOf(state, entry);
+  return onTab ? { lend: t.lentTo, repaid: t.repaidBy, gift: t.giftTo }[entry.type](getPerson(state, onTab.personId).name) : TYPE[entry.type];
 }
 
 /** "Moved to Food" or "Moved from Savings", for the two halves of a transfer. */

@@ -1,5 +1,6 @@
 // Screens shown before the budget opens: first-run setup and the lock screen.
 
+import { t } from './text.js';
 import { h } from './html.js';
 import { toInput } from './money.js';
 import { WEEKDAYS, ordinal } from './dates.js';
@@ -100,6 +101,7 @@ export const FEATURES = {
   payouts: ['Recurring payouts', 'Take a set amount out of an envelope each month, such as rent or a subscription.'],
   weekly: ['Budget periods', 'See what you spent this week, two weeks or month. The count starts over each period.'],
   reset: ['Leftover money', 'When a budget period ends, offers to move unspent money to an envelope you choose. It always asks first.'],
+  lending: t.feature,
 };
 
 const toggle = (id, details) => h`<div class="card"><label class="check"><input type="checkbox" name="${id}">

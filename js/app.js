@@ -14,9 +14,13 @@ import {
   createBackupKey, createDeviceKey, createKey, deviceSession, openWithKey, openWithPasscode, readBox, seal, staysOpen, waitMs,
 } from './vault.js';
 import { suggestPassphrase } from './words.js';
+import { tabActions } from './tab-actions.js';
+import { moneyOut, personTab } from './tab-views.js';
+import { tabEntryOf } from './tabs.js';
+import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.7.1';
+const VERSION = '1.9.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -73,6 +77,9 @@ function commit(change, nextSession = null, nextPhoto = undefined) {
   busy = run.catch(() => {});
   return run;
 }
+
+/** A problem with somewhere to go to fix it, such as a loan that keeps an envelope from being archived. */
+const showLinks = (error) => openSheet(t.cantArchive, h`<p>${error.message}</p>${error.links.map(({ to, label }) => h`<button type="button" class="btn" data-act="go" data-to="${to}">${label}</button>`)}`);
 
 function explain(error) {
   if (error instanceof B.BudgetError) return error.message;
@@ -200,6 +207,8 @@ function render() {
     settings: () => V.settings(state, today, VERSION, session.level),
     envelope: () => V.envelope(state, id, today, limit),
     history: () => V.history(state, filter, today, limit),
+    'money-out': () => B.hasFeature(state, 'lending') && moneyOut(state, today),
+    person: () => B.hasFeature(state, 'lending') && personTab(state, id, today),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
@@ -209,7 +218,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'money-out': 'home', person: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -540,9 +549,10 @@ const amountFrom = (data, key = 'amount') => {
 
 /** Saves a change and says so. `undo` gets the change's result and returns the change that takes it back. */
 async function finish(change, message, undo = null) {
-  const before = state.history;
+  const money = (s) => JSON.stringify([s?.history, s?.tabEntries]);
+  const before = money(state);
   const result = await commit(change);
-  const same = JSON.stringify(before) === JSON.stringify(state?.history);
+  const same = before === money(state);
   closeSheet();
   if (!state) return;
   render();
@@ -618,6 +628,8 @@ const actions = {
 
   entry({ id }) {
     const entry = state.history.find((x) => x.id === id);
+    const onTab = tabEntryOf(state, entry);
+    if (onTab) { actions['tab-entry']({ id: onTab.id }); return; }
     openSheet(entry.voided ? 'Deleted entry' : 'Edit entry', V.entrySheet(state, entry, today), async (data) => {
       if (entry.voided) return;
       const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
@@ -791,7 +803,7 @@ const actions = {
   },
   'setup-cancel': leaveSetup,
   async 'setup-again'() {
-    const yes = await ask('Set up again?', 'You’ll pick your envelopes again. Nothing changes until the last step, which replaces your envelopes, balances and history. Save a backup first if you might want them later.', 'Pick envelopes');
+    const yes = await ask('Set up again?', 'You’ll pick your envelopes again. Nothing changes until the last step, which replaces your envelopes, balances and history. Save a backup first if you might want them later.' + losesTabs(), 'Pick envelopes');
     if (yes) showSetup();
   },
   async 'first-export'() {
@@ -870,12 +882,16 @@ const actions = {
     });
   },
   async reset() {
-    const yes = await ask('Reset to empty?', 'This permanently deletes every balance and all your history. Back up first if you might want it later.', 'Reset to empty', true);
+    const yes = await ask('Reset to empty?', 'This permanently deletes every balance and all your history. Back up first if you might want it later.' + losesTabs(), 'Reset to empty', true);
     if (!yes) return;
     await finish((s) => B.resetToEmpty(s, today), 'Ready for your real numbers');
     go('home');
   },
 };
+
+const lending = tabActions({ budget: () => state, today: () => today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut });
+Object.assign(actions, lending.actions);
+const losesTabs = () => (state?.people.length ? t.losesTabs(state.people.length) : '');
 
 function replace(target, source) {
   Object.keys(target).forEach((k) => delete target[k]);
@@ -987,7 +1003,7 @@ document.addEventListener('click', async (event) => {
     await actions[button.dataset.act](button.dataset, button);
   } catch (error) {
     const box = sheet.open && $('.error', sheet);
-    if (box) box.textContent = explain(error); else toast(explain(error));
+    if (error.links) showLinks(error); else if (box) box.textContent = explain(error); else toast(explain(error));
     if (button.isConnected) button.disabled = false;
   }
 });
@@ -1024,6 +1040,7 @@ document.addEventListener('input', (event) => {
     const fits = cents !== null && cents <= pending.leftoverCents;
     $('#leftover-preview').innerHTML = fits ? V.leftoverPreview(state, pending, cents, event.target.form.elements.toId.value) : h`Enter an amount up to ${formatMoney(pending.leftoverCents)}.`;
   }
+  if ('cover' in event.target.dataset) lending.preview();
   const { filter: key } = event.target.dataset;
   if (key) {
     filter[key] = event.target.value;
@@ -1078,7 +1095,7 @@ document.addEventListener('change', async (event) => {
     }
     if ('restore' in el.dataset && el.files[0]) await restore(el.files[0]);
   } catch (error) {
-    toast(explain(error));
+    if (error.links) showLinks(error); else toast(explain(error));
   } finally {
     if (el.type === 'file') el.value = '';
   }
@@ -1120,7 +1137,7 @@ function readBackup(text) {
 async function confirmRestore({ next, photo: found }) {
   const newest = B.sortedHistory(next)[0];
   const yes = await ask('Replace everything with this backup?',
-    `It has ${next.history.length} history entries${newest ? `, the latest from ${showDate(newest.date, today)}` : ''}. What’s in the app now will be replaced.`, 'Restore backup');
+    `It has ${next.history.length} history entries${newest ? `, the latest from ${showDate(newest.date, today)}` : ''}. What’s in the app now will be replaced.${state.people.length ? t.replacesTabs(state.people.length, next.people.length) : ''}`, 'Restore backup');
   if (!yes) return;
   await photoLoad;
   const nextPhoto = found ?? (next.settings.appearance.photo ? photo : null);

@@ -139,6 +139,11 @@ button.row:active { background: var(--raised); }
 .envelope .emoji { position: absolute; top: 5px; left: 0; right: 0; text-align: center; font-size: 20px; }
 .envelope .name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .envelope .amount { font-size: 23px; font-weight: 700; letter-spacing: -.02em; }
+.envelope .lent { font-size: 14px; white-space: normal; }
+.btn.split { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.person { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.person .link { overflow-wrap: anywhere; min-width: 0; text-align: left; font-size: 20px; }
+.amount-side { text-align: right; }
 .meter { height: 6px; border-radius: 3px; background: var(--track); margin-top: 8px; overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
 

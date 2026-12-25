@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as B from '../js/engine.js';
+import { tabEntryOf } from '../js/tabs.js';
 import { openWithPasscode, readBox } from '../js/vault.js';
 import { sampleState } from './sample.mjs';
 
@@ -13,7 +14,7 @@ const releases = readdirSync(dir).map((f) => JSON.parse(readFileSync(new URL(f, 
 /** Everything the person entered or chose. New settings may be added, but nothing old may change. */
 function sameBudget(now, old) {
   for (const list of ['history', 'envelopes', 'categories', 'scheduledPayouts', 'isSample']) assert.deepEqual(now[list], old[list], list);
-  assert.deepEqual(now.quickAdds, old.quickAdds ?? []);
+  for (const list of ['quickAdds', 'people', 'tabEntries']) assert.deepEqual(now[list], old[list] ?? [], list);
   const { features, reset, ...rest } = old.settings;
   for (const [key, value] of Object.entries(rest)) assert.deepEqual(now.settings[key], value, key);
   for (const [key, value] of Object.entries(features)) assert.equal(now.settings.features[key], value, key);
@@ -21,7 +22,7 @@ function sameBudget(now, old) {
 }
 
 test('updates: every release since 1.2.0 has saved data to test with', () => {
-  assert.deepEqual(releases.map((r) => r.version).slice(0, 3), ['1.2.0', '1.3.0', '1.4.0']);
+  assert.deepEqual(releases.map((r) => r.version).filter((v) => /^1\.[234]\.0$/.test(v)), ['1.2.0', '1.3.0', '1.4.0']);
   for (const r of releases) assert.ok(r.state.history.some((h) => h.voided) && r.state.history.some((h) => h.edits) && r.state.envelopes.some((e) => e.archived), r.version);
 });
 
@@ -41,6 +42,7 @@ for (const { version, state, backup, passcode } of releases) {
     const before = balances();
     for (const h of s.history) {
       if (B.getEnvelope(s, h.envelopeId).archived) continue;
+      if (tabEntryOf(s, h)) continue; // tabs have their own rules, checked in tabs.test.mjs
       const was = [h.voided, h.amountCents, h.date, h.note, h.envelopeId];
       if (h.voided) { B.undoChange(s, h.id); assert.ok(h.amountCents); B.voidEntry(s, h.id); }
       else { B.voidEntry(s, h.id); assert.equal(h.amountCents, 0); B.undoChange(s, h.id); }
@@ -55,12 +57,22 @@ for (const { version, state, backup, passcode } of releases) {
   });
 }
 
+/** Makes the newest update step itself stop: data from before tabs can't already have them. */
+const forceStepToFail = (s) => { s.tabEntries = [{ id: 'unexpected' }]; };
+
+test('updates: tabs and lending start switched off and empty', () => {
+  for (const { state } of releases.filter((r) => r.state.schemaVersion < 7)) {
+    const s = B.openSaved(JSON.stringify(state));
+    assert.deepEqual([s.settings.features.lending, s.people, s.tabEntries], [false, [], []]);
+  }
+});
+
 test('updates: a problem refuses clearly instead of opening wrong data', () => {
   const quiet = console.error;
   console.error = () => {};
   try {
     for (const { state } of releases.filter((r) => r.state.schemaVersion < B.SCHEMA_VERSION)) {
-      for (const damage of [(s) => { s.envelopes[0].balanceCents += 1; }, (s) => { delete s.history; }, (s) => { s.settings = null; }, (s) => { s.schemaVersion = 0; }]) {
+      for (const damage of [(s) => { s.envelopes[0].balanceCents += 1; }, (s) => { delete s.history; }, (s) => { s.settings = null; }, forceStepToFail, (s) => { s.schemaVersion = 0; }]) {
         const s = structuredClone(state);
         damage(s);
         assert.throws(() => B.openSaved(JSON.stringify(s)), B.UpdateError);

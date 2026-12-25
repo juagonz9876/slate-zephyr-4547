@@ -14,6 +14,9 @@ const versionIn = (folder) => readFileSync(join(folder, 'js/app.js'), 'utf8').ma
 const stampIn = (folder) => readFileSync(join(folder, 'sw.js'), 'utf8').match(/STAMP = '([^']+)'/)[1];
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1e8 });
 
+// Data that makes one update step stop with an error, by the data version it leads to. Add a line for every new step.
+const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"]];
+
 function checkout(commit) {
   const folder = mkdtempSync(join(tmpdir(), 'budget-old-'));
   for (const file of git('ls-tree', '-r', '--name-only', commit).toString().trim().split('\n').filter((f) => !f.startsWith('tests/'))) {
@@ -69,6 +72,7 @@ async function check({ version, commit, state, backup, passcode }, port) {
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const added = after.state.history.at(-1);
     ok('all earlier history is untouched', same(after.state.history.slice(0, -1), before.state.history) && added.note === 'Bought after the update');
+    ok('tabs are untouched, or start off and empty', same([after.state.people, after.state.tabEntries], [before.state.people ?? [], before.state.tabEntries ?? []]) && (before.state.settings.features.lending !== undefined || after.state.settings.features.lending === false));
     ok('envelopes, payouts and categories are untouched', same(after.state.envelopes.map((e) => ({ ...e, balanceCents: e.balanceCents - (e.id === added.envelopeId ? added.amountCents : 0) })), before.state.envelopes)
       && same([after.state.scheduledPayouts, after.state.categories, after.state.quickAdds], [before.state.scheduledPayouts, before.state.categories, before.state.quickAdds ?? []]));
     const lost = Object.entries(before.state.settings).filter(([k, v]) => !['reset', 'features'].includes(k) && !same(after.state.settings[k], v)).map(([k]) => k);
@@ -89,7 +93,7 @@ async function check({ version, commit, state, backup, passcode }, port) {
 
     // An update that can't work must leave everything as it is.
     const problems = [['data from a newer version', 's.schemaVersion=99']];
-    if (state.schemaVersion < SCHEMA_VERSION) problems.push(['an update step that fails', 's.envelopes[0].balanceCents+=1']);
+    if (state.schemaVersion < SCHEMA_VERSION) problems.push(['an update that finds a wrong balance', 's.envelopes[0].balanceCents+=1'], ...FORCED.filter(([before]) => state.schemaVersion < before).map(([before, damage]) => [`the update step to data version ${before}, forced to fail`, damage]));
     for (const [what, damage] of problems) {
       const kept = await run(`const V=await import('/js/vault.js');const s=${JSON.stringify(state)};${damage};await wipe();const b=await V.seal(JSON.stringify(s),await V.createKey('${passcode}'));await put('vault',b);return JSON.stringify(b)`);
       await load();

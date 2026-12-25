@@ -11,12 +11,14 @@ The owner is not a professional developer, so explain things in plain language.
   docs, sample data, screenshots or commit messages. Real amounts are typed on the phone during setup.
   Commit with the repo's own anonymous git identity and `TZ=UTC`.
 - **Never assume one person's setup.** Everything beyond envelopes is optional. If a feature is off, don't ask for it or show it.
+- **Plans, notes, documents and screenshots stay out of this repo** and its history. `.gitignore` blocks the usual kinds.
 - **Never push without the owner's approval for that specific change.** Scan files and history for personal data first.
 - **No analytics, trackers, or third-party scripts or fonts.** Search engines are told to stay out.
 - **DATA SAFETY: an update must never lose or hide anyone's data.** This applies to every update.
   - Every change to how data is saved raises `SCHEMA_VERSION` and adds a step to `upgrade()`. Keep every old step.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
+  - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - After committing a version for upload, run `node tools/save-release.mjs` and commit the file it adds to `tests/saved`. Never edit or delete those files.
 - **All user data stays on the device.** The app makes no network requests except for its own files.
@@ -35,6 +37,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | File | Job |
 |---|---|
 | `js/engine.js` | Every money rule. No screen or storage code. |
+| `js/tabs.js` | Every rule for tabs: who owes what, lending, payments, write-offs, gifts, and `verifyTabs()` |
+| `js/tab-views.js`, `js/tab-actions.js` | Screens, forms and buttons for tabs |
+| `js/text.js` | The words for everything added since 1.9.0, by language |
 | `js/search.js` | The one search used by History and Spending, and the names of entry types |
 | `js/money.js`, `js/dates.js` | Cents and calendar-date helpers |
 | `js/seed.js` | Suggested envelopes, presets and `newBudget()`, all at $0.00 |
@@ -51,6 +56,14 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - Balances change only in `addEntry()` and `change()`, so each balance equals the sum of its history. `commit()` refuses to save if not.
 - `editEntry`, `editMove`, `voidEntry` (delete) and `undoChange` all use `change()`, which records the earlier version in `edits`.
   Transfers and leftover moves are two entries with one `groupId` that always change together. Amounts in archived envelopes can't change.
+- Tabs (since 1.9.0, `settings.features.lending`, off until turned on in Settings): `state.people` and `state.tabEntries`. The header of
+  `js/tabs.js` describes the records. The tab entry is the original; `syncHistory()` keeps its `lend`, `repaid` or `gift` history entries
+  equal to it (same `groupId`), so both sides always change together. Never change one side alone. What is owed and lent out is added up, never stored.
+- `verifyTabs()` checks the raw tab records before every save and on every restore. Extend it, and its list of damages in `tests/tabs.test.mjs`, for every new kind of entry.
+- An envelope with open loans can't be archived, tabs can't be switched off while someone owes money, and no undo may reopen a loan in an archived envelope.
+- An error with `links` opens a sheet with buttons to where it can be fixed (`showLinks`).
+- "Just record it" is a charge with `envelopeId: null`, for money owed from before the app. Write-offs and these charges have no history entry, so they show only on the tab.
+- New words go in `js/text.js`, never inside screens or rules. A test checks this. Older screens still hold their own words.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
@@ -102,5 +115,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 ## Stage plan
 - **Stage 1 (built):** envelopes, optional features, payday split, recurring payouts, budget periods, leftover money, spending log, history, appearance, offline install,
   passcode lock, encrypted storage and backups.
-- **Stage 2 (not started):** debts, Pay in 4 and installment plans, loans, bill pay-on rules, Google Calendar links.
-  They plug into `scheduledPayouts`, the `type` and `source` of history entries, and new rule types in `previewPayday`.
+- **Tabs and lending (built, 1.9.0):** lending, payments, gifts, write-offs, Money out and the $10,000 warning.
+- What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
+  `source` of history entries, and new payday rules into `previewPayday`.

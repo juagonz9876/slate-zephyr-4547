@@ -10,3 +10,19 @@ node_modules/
 Thumbs.db
 desktop.ini
 .claude/settings.local.json
+
+# Plans, notes, documents and screenshots stay out of this public repository
+*.docx
+*.doc
+*.pdf
+*.xlsx
+*.pptx
+*.txt
+!robots.txt
+*plan*.md
+*notes*.md
+*.jpg
+*.jpeg
+*.heic
+*.png
+!icons/*.png

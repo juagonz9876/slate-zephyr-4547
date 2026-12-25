@@ -6,13 +6,15 @@ import { WEEKDAYS, addDays, describeSchedule, nextPayday, shortDate, showDate } 
 import { welcomeText } from './welcome.js';
 import { FEATURES, LEFTOVER_CHOICES, LEVELS, lockAfterField, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
 import { MAX_DIM, MODES, THEMES, lookColors } from './theme.js';
-import { TYPE, findEntries, matcher, moveLabel } from './search.js';
+import { TYPE, entryLabel, findEntries, matcher, moveLabel } from './search.js';
 import {
   activeEnvelopes, backupDue, budgetPeriod, canAfford, canChangeEnvelope, defaultPurchaseEnvelope, findPurchases, getEnvelope, hasFeature, isMove, lastLeftover, leftToSpend, leftoverChoices, listPaydays,
   nextPayoutDate, payoutIsPaused, pendingLeftover, readMove, readyQuickAdds, sortedHistory, summarize,
 } from './engine.js';
+import { lentOut, totalOwed } from './tabs.js';
+import { t } from './text.js';
 
-const option = (value, label, selected) => h`<option value="${value}" ${value === selected ? h`selected` : ''}>${label}</option>`;
+export const option = (value, label, selected) => h`<option value="${value}" ${value === selected ? h`selected` : ''}>${label}</option>`;
 const range = ({ start, end }) => `${shortDate(start)} to ${shortDate(end)}`;
 /** "week" for weekly budgets, otherwise "period". */
 export const periodWord = (state) => (state.settings.paySchedule.frequency === 'weekly' ? 'week' : 'period');
@@ -38,9 +40,10 @@ const entryIcon = (env, entry) => (['deposit', 'payday'].includes(entry.type)
 function entryRow(state, entry, today, { showEnvelope = true } = {}) {
   const env = getEnvelope(state, entry.envelopeId);
   const category = state.categories.find((c) => c.id === entry.categoryId);
-  const title = entry.note || (entry.type === 'transfer' ? moveLabel(state, entry) : TYPE[entry.type]);
+  const label = entryLabel(state, entry);
+  const title = entry.note || (entry.type === 'transfer' ? moveLabel(state, entry) : label);
   const said = new Set([title.toLowerCase()]); // never says the same thing twice, such as "Food · Food"
-  const facts = [showEnvelope && env.name, category?.name ?? TYPE[entry.type]].filter((x) => x && !said.has(x.toLowerCase()) && said.add(x.toLowerCase()));
+  const facts = [showEnvelope && env.name, category?.name ?? label].filter((x) => x && !said.has(x.toLowerCase()) && said.add(x.toLowerCase()));
   return h`<li><button class="row ${entry.voided ? 'void' : ''}" data-act="entry" data-id="${entry.id}">
     ${entryIcon(env, entry)}
     <span class="grow">
@@ -90,6 +93,7 @@ export function home(state, today) {
   const recent = sortedHistory(state).slice(0, 5);
   const waiting = pendingLeftover(state, today);
   const due = backupDue(state, today);
+  const lentOn = hasFeature(state, 'lending');
   return h`
     ${state.isSample ? h`<div class="notice"><strong>This is sample data.</strong> The numbers are made up so you can look around.
       <br><button class="link" data-act="go" data-to="settings">Reset to empty in Settings</button></div>` : ''}
@@ -107,7 +111,8 @@ export function home(state, today) {
       ${envelopes.length ? h`${leftHero(state, today)}
         <button class="btn main" data-act="purchase">Add purchase</button>
         ${quickButtons(state)}
-        <button class="btn" style="margin-top:10px" data-act="afford">Can I afford this?</button>` : h`<h1>Home</h1>`}
+        <button class="btn" style="margin-top:10px" data-act="afford">Can I afford this?</button>
+        ${lentOn ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="money-out"><span>${t.moneyOut}</span><span class="muted">${totalOwed(state) ? t.owedToYou(formatMoney(totalOwed(state))) : t.nobodyOwes}</span></button>` : ''}` : h`<h1>Home</h1>`}
     </section>
     <h2 style="margin-top:8px">Envelopes</h2>
     ${envelopes.length ? '' : h`<div class="card stack"><p>An envelope holds money for one purpose, such as groceries or a trip.</p>
@@ -117,6 +122,7 @@ export function home(state, today) {
         <span class="emoji" aria-hidden="true">${e.icon}</span>
         <span class="name">${e.name}</span>
         <span class="amount num ${e.balanceCents < 0 ? 'bad' : ''}">${formatMoney(e.balanceCents)}</span>
+        ${lentOn && lentOut(state, e.id) ? h`<span class="lent num">${t.lentOut(formatMoney(lentOut(state, e.id)))}</span>` : ''}
         ${meter(e)}
       </button>`)}</div>
     ${state.history.length ? h`<button class="btn" style="margin-top:20px" data-act="search">Search everything</button>` : ''}
@@ -144,17 +150,21 @@ export function describeRule(state, env) {
 export function envelope(state, id, today, limit) {
   const e = getEnvelope(state, id);
   const entries = sortedHistory(state, (x) => x.envelopeId === id);
+  const lentOn = hasFeature(state, 'lending');
+  const lent = lentOn ? lentOut(state, id) : 0;
   return h`
     <button class="link" data-act="go" data-to="home">‹ Home</button>
     <section class="hero" style="padding-bottom:12px">
       <h1 style="margin:4px 0 0">${e.icon} ${e.name}</h1>
       <span class="big num ${e.balanceCents < 0 ? 'bad' : ''}">${formatMoney(e.balanceCents)}</span>
+      ${lent ? h`<p style="margin-top:6px"><strong>${t.available(formatMoney(e.balanceCents), formatMoney(lent))}</strong></p>` : ''}
       ${meter(e)}
       <p class="muted" style="margin:8px 0 14px">${hasFeature(state, 'payday') ? h`${describeRule(state, e)}. ` : ''}${e.countsTowardSpendable ? 'Counts in Left to spend.' : 'Not counted in Left to spend.'}</p>
       ${e.archived ? h`<p class="tag">archived</p>` : h`<div class="pair">
         <button class="btn main" data-act="move" data-id="${id}" data-dir="in">Add money</button>
         <button class="btn" data-act="move" data-id="${id}" data-dir="out">Take money out</button></div>
-        ${activeEnvelopes(state).length > 1 ? h`<button class="btn" style="margin-top:10px" data-act="transfer" data-id="${id}">Move to another envelope</button>` : ''}`}
+        ${activeEnvelopes(state).length > 1 ? h`<button class="btn" style="margin-top:10px" data-act="transfer" data-id="${id}">Move to another envelope</button>` : ''}
+        ${lentOn ? h`<button class="btn" style="margin-top:10px" data-act="lend" data-id="${id}">${t.lendFrom}</button>` : ''}`}
     </section>
     <h2>History</h2>
     ${entries.length ? h`<ul class="rows">${entries.slice(0, limit).map((x) => entryRow(state, x, today, { showEnvelope: false }))}</ul>`
@@ -461,12 +471,12 @@ export function appearance(state, photoReady, deviceIsLight) {
 
 // ---------- Sheets ----------
 
-const amountField = (cents) => h`<label class="field"><span>Amount</span>
+export const amountField = (cents) => h`<label class="field"><span>Amount</span>
   <input class="money" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${cents ? toInput(cents) : ''}"></label>`;
-const noteField = (label, value = '', hint = '') => h`<label class="field"><span>${label}</span>
+export const noteField = (label, value = '', hint = '') => h`<label class="field"><span>${label}</span>
   <input name="note" value="${value}" maxlength="120" autocomplete="off" placeholder="${hint}"></label>`;
-const dateField = (value, today) => h`<label class="field"><span>Date</span><input type="date" name="date" value="${value}" max="${today}"></label>`;
-const finish = (label) => h`<p class="error" role="alert"></p><button class="btn main">${label}</button>`;
+export const dateField = (value, today) => h`<label class="field"><span>Date</span><input type="date" name="date" value="${value}" max="${today}"></label>`;
+export const finish = (label) => h`<p class="error" role="alert"></p><button class="btn main">${label}</button>`;
 const categoryField = (state, selected) => h`<label class="field"><span>Category</span><select name="categoryId">
   ${state.categories.filter((c) => !c.archived || c.id === selected).map((c) => h`<option value="${c.id}" ${c.id === selected ? h`selected` : ''}>${c.name}</option>`)}</select></label>`;
 
