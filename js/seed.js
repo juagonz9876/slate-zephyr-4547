@@ -86,6 +86,9 @@ export function newBudget(today, {
       },
       appearance: defaultLook(),
       lastBackupAt: null,
+      backupEvery: 7,
+      passcodeChanged: false,
+      lockAfter: 5,
     },
   };
   startReset(state, today);

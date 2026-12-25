@@ -3,10 +3,10 @@
 import { h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import { WEEKDAYS, addDays, describeSchedule, nextPayday, shortDate, showDate } from './dates.js';
-import { FEATURES, LEFTOVER_CHOICES, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
+import { FEATURES, LEFTOVER_CHOICES, LEVELS, lockAfterField, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
 import { MAX_DIM, MODES, THEMES, lookColors } from './theme.js';
 import {
-  activeEnvelopes, budgetPeriod, defaultPurchaseEnvelope, findPurchases, getEnvelope, hasFeature, lastLeftover, leftoverChoices, listPaydays,
+  activeEnvelopes, backupDue, budgetPeriod, defaultPurchaseEnvelope, findPurchases, getEnvelope, hasFeature, lastLeftover, leftoverChoices, listPaydays,
   nextPayoutDate, payoutIsPaused, pendingLeftover, sortedHistory, spendableTotal, summarize,
 } from './engine.js';
 
@@ -56,11 +56,16 @@ export function home(state, today) {
   const below = envelopes.filter((e) => e.balanceCents < 0);
   const recent = sortedHistory(state).slice(0, 5);
   const waiting = pendingLeftover(state, today);
+  const due = backupDue(state, today);
   return h`
     ${state.isSample ? h`<div class="notice"><strong>This is sample data.</strong> The numbers are made up so you can look around.
       <br><button class="link" data-act="go" data-to="settings">Reset to empty in Settings</button></div>` : ''}
-    ${!state.isSample && !state.settings.lastBackupAt ? h`<div class="notice"><strong>These numbers have no backup yet.</strong>
-      <br><button class="link" data-act="go" data-to="settings">Save one in Settings</button></div>` : ''}
+    ${due ? h`<div class="notice"><strong>${{
+      never: 'Your budget has no backup yet.',
+      changed: 'You changed your passcode after your last backup.',
+      old: `Your last backup is from ${showDate(state.settings.lastBackupAt ?? today, today)}.`,
+    }[due]}</strong> ${due === 'changed' ? 'That backup still needs the old one.' : 'If you lose this phone, a backup is the only way to get your budget back.'}
+      <br><button class="link" data-act="backup">Save a backup now</button></div>` : ''}
     ${waiting && (waiting.leftoverCents || !waiting.fromId) ? h`<div class="notice"><strong>Your budget ${periodWord(state)} is over.</strong>
       <br><button class="link" data-act="leftover">${waiting.leftoverCents ? h`Decide about ${formatMoney(waiting.leftoverCents)} left over` : `Finish the ${periodWord(state)}`}</button></div>` : ''}
     ${below.map((e) => h`<div class="notice alert"><strong>${e.name} is below zero.</strong>
@@ -278,7 +283,9 @@ export function spendingResults(state, filter, today) {
 
 // ---------- Settings ----------
 
-export function settings(state, today, version) {
+const REMIND_DAYS = [1, 3, 7, 14, 30, 60, 90];
+
+export function settings(state, today, version, level = 'strong') {
   const active = activeEnvelopes(state);
   // A switched-off cushion is listed only if it has history worth looking back at.
   const archived = state.envelopes.filter((e) => e.archived && (!e.cushion || state.history.some((x) => x.envelopeId === e.id)));
@@ -336,17 +343,23 @@ export function settings(state, today, version) {
         <small>Budget periods start on this day.</small></label>` : ''}</div>
 
     <h2>Security</h2>
-    <div class="card stack"><p>The app locks after 2 minutes without a tap, and each time you open it.</p>
-      <button class="btn" data-act="lock">Lock now</button>
-      <button class="btn" data-act="change-passcode">Change passcode</button></div>
+    <div class="card stack"><p><strong>${LEVELS[level][0]}</strong><br><span class="muted small">${LEVELS[level][1]}</span></p>
+      ${level === 'none' ? '' : h`${lockAfterField(s.lockAfter, h`data-setting="lockAfter"`)}
+      <button class="btn" data-act="lock">Lock now</button>`}
+      <button class="btn" data-act="change-passcode">${level === 'none' ? 'Add a passcode' : 'Change passcode or lock type'}</button></div>
 
     <h2>Backup</h2>
     <div class="card stack">
       <p>Your data lives only on this device. Save an encrypted backup now and then, because losing the phone or deleting the app deletes the data.</p>
-      <p class="muted small">A backup opens with the passcode you had when you made it. Last backup: ${s.lastBackupAt ? showDate(s.lastBackupAt, today) : 'never'}</p>
+      <p>Last backup: <strong>${s.lastBackupAt ? showDate(s.lastBackupAt, today) : 'never'}</strong></p>
+      <label class="field"><span>Remind me when my last backup is older than</span><select data-setting="backupEvery">
+        ${[...new Set([...REMIND_DAYS, ...(s.backupEvery ? [s.backupEvery] : [])])].sort((a, b) => a - b).map((d) => option(d, d === 1 ? '1 day' : `${d} days`, s.backupEvery))}
+        ${option('', 'Never remind me', s.backupEvery ?? '')}</select></label>
+      <p class="muted small">${level === 'strong' ? 'A backup opens with the passcode you had when you made it.' : 'A backup opens with the backup password you had when you made it, not your app passcode.'}</p>
       ${s.appearance.photo ? h`<label class="check"><input type="checkbox" data-look="backupPhoto" ${s.appearance.backupPhoto ? h`checked` : ''}>
         <span>Include my background photo<br><span class="muted small">The file may then contain your photo. Anyone who has the file and its passcode can see it.</span></span></label>` : ''}
       <button class="btn main" data-act="backup">Save encrypted backup</button>
+      ${level === 'strong' ? '' : h`<button class="btn" data-act="backup-password">Change backup password</button>`}
       <label class="btn" style="position:relative">Restore from a file
         <input type="file" data-restore accept=".json,application/json" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>
 

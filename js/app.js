@@ -10,10 +10,13 @@ import { read, write, writeAll } from './store.js';
 import { defaultLook, lookColors } from './theme.js';
 import { isPhotoText, photoBlob, shrinkPhoto } from './photo.js';
 import { COLORS, ICONS, PRESETS, SUGGESTED, newBudget } from './seed.js';
-import { createKey, openWithKey, openWithPasscode, readBox, seal, waitMs } from './vault.js';
+import {
+  createBackupKey, createDeviceKey, createKey, deviceSession, openWithKey, openWithPasscode, readBox, seal, staysOpen, waitMs,
+} from './vault.js';
+import { suggestPassphrase } from './words.js';
 
-const VERSION = '1.4.0';
-const IDLE_MS = 2 * 60 * 1000;
+const VERSION = '1.5.0';
+const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
 const sheet = $('#sheet');
@@ -53,11 +56,13 @@ function commit(change, nextSession = null, nextPhoto = undefined) {
     const key = nextSession ?? mine;
     const records = { vault: await seal(JSON.stringify(draft), key) };
     if (nextPhoto !== undefined) records.photo = nextPhoto && await seal(nextPhoto, key);
+    if (nextSession) Object.assign(records, lockRecords(key));
     await writeAll(records);
     if (session === mine) { // still unlocked
       state = draft;
       session = key;
       if (nextPhoto !== undefined) photo = nextPhoto;
+      if (nextSession) stayUnlocked(true);
       showLook();
     }
     return result;
@@ -141,12 +146,14 @@ function syncForm(root) {
   for (const part of root.querySelectorAll('[data-when]')) {
     const [name, values] = part.dataset.when.split(':');
     part.hidden = !name.split('|').some((n) => {
-      const field = $(`[name="${n}"]`, root);
+      const field = $(`[name="${n}"]:checked`, root) ?? $(`[name="${n}"]`, root);
       const value = field.type === 'checkbox' ? (field.checked ? 'on' : 'off') : field.value;
       return values.split('|').includes(value);
     });
   }
   if ($('#ticks', root)) syncSetup(root);
+  const level = $('[name=level]:checked', root);
+  if (level) root.querySelectorAll('[autocomplete=new-password]').forEach((el) => { el.inputMode = level.value === 'short' ? 'numeric' : 'text'; });
 }
 
 /** Setup only: menus list just the ticked envelopes, and unticked ones lose their payday boxes. */
@@ -179,7 +186,7 @@ function render() {
     home: () => V.home(state, today),
     payday: () => B.hasFeature(state, 'payday') && V.payday(state, payForm, payForm.step === 'amount' ? null : B.previewPayday(state, payForm), today),
     spending: () => V.spending(state, filter, today),
-    settings: () => V.settings(state, today, VERSION),
+    settings: () => V.settings(state, today, VERSION, session.level),
     envelope: () => V.envelope(state, id, today, limit),
     history: () => V.history(state, filter, today, limit),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
@@ -204,6 +211,68 @@ function toast(message) {
 
 // ---------- Locking ----------
 
+/** What is saved next to the data when the lock changes. Written together with it, so they can never disagree. */
+const lockRecords = (key) => ({
+  open: null,
+  deviceKey: key.level === 'none' ? key.raw : null,
+  ...(!key.level || key.level === 'strong' ? { backupKey: null } : {}), // strong passcodes protect backups themselves
+});
+
+// "Lock again after" minutes or more: the key stays on the device until then. These writes run one at a time,
+// and check that the app is still unlocked, so a late one can't bring the key back after locking.
+let staying = Promise.resolve();
+let stayedAt = 0;
+function stayUnlocked(force = false) {
+  const mine = session;
+  const minutes = state?.settings.lockAfter;
+  if (!mine || mine.level === 'none' || typeof minutes !== 'number') return;
+  if (!force && Date.now() - stayedAt < 15_000) return;
+  stayedAt = Date.now();
+  staying = staying.then(async () => {
+    if (session !== mine || typeof state.settings.lockAfter !== 'number') return;
+    const { key, salt, iterations, level } = mine;
+    await write('open', { key, salt, iterations, level, last: lastActive, minutes: state.settings.lockAfter });
+  }).catch((e) => console.warn('Could not stay unlocked', e)); // then it only asks for the passcode sooner
+}
+function forgetKey() {
+  staying = staying.then(() => write('open', null)).catch((e) => console.warn(e));
+}
+
+/** Opens without asking, if the last tap was recent enough. */
+async function resume(box) {
+  const record = await read('open').catch(() => null);
+  if (!record) return false;
+  if (staysOpen(record, box, Date.now())) {
+    const { key, salt, iterations, level } = record;
+    const kept = { key, salt, iterations, ...(level ? { level } : {}) };
+    const text = await openWithKey(box, kept).catch(() => null);
+    if (text) { openBudget(B.openSaved(text), kept); return true; }
+  }
+  forgetKey();
+  return false;
+}
+
+/** Opens the saved data without a passcode if there is a way to, or shows the lock screen. */
+async function openOrLock() {
+  const box = await read('vault');
+  try {
+    if (box.level === 'none') {
+      const key = await deviceSession({ raw: await read('deviceKey'), salt: box.salt });
+      openBudget(B.openSaved(await openWithKey(box, key)), key);
+    } else if (!await resume(box)) { showLock(box); return; }
+  } catch (error) {
+    showProblem(error, box);
+    return;
+  }
+  try { await catchUp(); } catch (error) { toast(explain(error)); }
+}
+
+/** The data is there but can't be opened. It is never touched. */
+function showProblem(error, box) {
+  if (!(error instanceof B.UpdateError)) console.error(error);
+  showGate(G.updateFailed(error instanceof B.UpdateError ? error.message : 'The saved data could not be read.', box.level !== 'none'));
+}
+
 function openBudget(nextState, nextSession) {
   state = nextState;
   session = nextSession;
@@ -213,6 +282,7 @@ function openBudget(nextState, nextSession) {
   showLook();
   photoLoad = loadPhoto();
   lastActive = Date.now();
+  stayUnlocked(true);
   today = todayISO();
   resetPeriod();
   tabs?.postMessage('opened');
@@ -220,10 +290,12 @@ function openBudget(nextState, nextSession) {
   scrollTo(0, 0);
 }
 
-/** Forgets the key and the data, and clears them off the screen. */
-function lock() {
+/** Forgets the key and the data, and clears them off the screen. Another tab taking over keeps the saved key. */
+function lock(takenOver = false) {
   if (!session) return;
+  const { level } = session;
   session = null;
+  if (!takenOver) forgetKey();
   firstRun = {};
   state = null;
   photo = null;
@@ -233,44 +305,61 @@ function lock() {
   sheet.innerHTML = '';
   $('#toast').textContent = '';
   $('#toast').classList.remove('show');
-  showLock();
+  if (level === 'none') showGate(G.elsewhere()); else showLock({ level });
 }
 
-const lockIfIdle = () => {
+function lockIfIdle() {
+  if (!session || session.level === 'none') return;
+  const { lockAfter } = state.settings;
   const idle = Date.now() - lastActive;
-  if (idle >= IDLE_MS || idle < 0) lock();
-};
+  if (idle < 0 || idle >= (typeof lockAfter === 'number' ? lockAfter : 2) * MINUTE) lock();
+}
 
 let countdown;
-function showLock() {
-  showGate(G.locked());
+let lockLevel;
+function showLock({ level }) {
+  lockLevel = level;
+  showGate(G.locked(level));
   tickLock();
 }
 async function tickLock() {
   clearTimeout(countdown);
   const button = $('[data-unlock]');
   if (!button) return;
-  const wait = waitMs(await read('attempts'), Date.now());
+  const wait = waitMs(await read('attempts'), Date.now(), lockLevel);
   button.disabled = wait > 0;
   const s = Math.ceil(wait / 1000);
   button.textContent = wait ? `Try again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'Unlock';
   if (wait) countdown = setTimeout(tickLock, 500);
 }
 
-async function unlock(passcode) {
-  const attempts = await read('attempts');
-  if (waitMs(attempts, Date.now())) return;
+/** Checks a passcode against the saved data. Every wrong try makes the next wait longer. */
+async function tryPasscode(box, passcode) {
   if (!passcode) throw new B.BudgetError('Enter your passcode.');
+  const attempts = await read('attempts');
+  const wait = waitMs(attempts, Date.now(), box.level);
+  if (wait) throw new B.BudgetError(`Too many wrong tries. Wait ${Math.ceil(wait / 1000)} seconds.`);
+  const count = (attempts?.count ?? 0) + 1;
   // Counted before checking, so closing the app mid-check can't dodge the delay.
-  await write('attempts', { count: (attempts?.count ?? 0) + 1, at: Date.now() });
+  await write('attempts', { count, at: Date.now() });
   try {
-    const opened = await openWithPasscode(await read('vault'), passcode);
-    const saved = B.upgrade(JSON.parse(opened.text));
+    const opened = await openWithPasscode(box, passcode);
     await write('attempts', null);
-    openBudget(saved, opened.session);
+    return opened;
   } catch (error) {
+    await write('attempts', { count, at: Date.now() });
+    throw error;
+  }
+}
+
+async function unlock(passcode) {
+  const box = await read('vault');
+  try {
+    const opened = await tryPasscode(box, passcode);
+    openBudget(B.openSaved(opened.text), opened.session);
+  } catch (error) {
+    if (error instanceof B.UpdateError) { showProblem(error, box); return; }
     $('[name=passcode]', main).value = '';
-    if (error instanceof B.BudgetError) await write('attempts', { count: (attempts?.count ?? 0) + 1, at: Date.now() });
     throw error;
   } finally {
     if (gate) await tickLock();
@@ -280,14 +369,18 @@ async function unlock(passcode) {
 
 // Only one tab stays unlocked, so two tabs can't overwrite each other.
 const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('budget-app') : null;
-if (tabs) tabs.onmessage = lock;
+if (tabs) tabs.onmessage = () => lock(true);
 
 // ---------- First run ----------
 
 async function newKeyFrom(data) {
+  const level = data.get('level');
+  if (level === 'none') return createDeviceKey();
   if (data.get('passcode') !== data.get('again')) throw new B.BudgetError('The two passcodes don’t match.');
-  return createKey(data.get('passcode'));
+  if (data.get('passcode') && !data.has('understood')) throw new B.BudgetError('Tick “I understand” to continue.');
+  return createKey(data.get('passcode'), level);
 }
+const minutesOr = (value) => (Number(value) || value); // "5" is minutes, "now" stays a word
 
 function readSchedule(data) {
   const frequency = data.get('frequency');
@@ -343,10 +436,27 @@ function showSetup() {
   showGate(G.setup(!!session, today));
 }
 
+/** Saves the very first budget on this device, together with its lock. */
+async function startBudget(message) {
+  const { state: ready, session: key, photo: found = null, backupKey = null } = firstRun;
+  await writeAll({
+    vault: await seal(JSON.stringify(ready), key),
+    photo: found && await seal(found, key),
+    ...(backupKey ? { backupKey } : {}),
+    ...lockRecords(key),
+  });
+  openBudget(ready, key);
+  toast(message);
+  await catchUp();
+}
+
 /** The encrypted file is made ahead of the tap, because iPhones only allow sharing right after one. */
 async function firstBackup(newState) {
-  newState.settings.lastBackupAt = today;
+  newState.settings.lockAfter = firstRun.lockAfter;
   firstRun.state = newState;
+  // Lighter locks start right away. Their backups need a separate password, and Home reminds about it once there is something to lose.
+  if (firstRun.session.level !== 'strong') { await startBudget('Your budget is ready'); return; }
+  newState.settings.lastBackupAt = today;
   firstRun.file = await backupFile(newState, firstRun.session);
   showGate(G.firstBackup(false));
 }
@@ -598,38 +708,65 @@ const actions = {
   async 'first-export'() {
     if (await exportFile(firstRun.file)) showGate(G.firstBackup(true));
   },
-  async 'first-finish'() {
-    const { state: ready, session: key } = firstRun;
-    await write('vault', await seal(JSON.stringify(ready), key));
-    openBudget(ready, key);
-    toast('Encryption is on');
-    await catchUp();
-  },
+  'first-finish': () => startBudget('Encryption is on'),
 
-  lock,
+  // Lock screens and passcodes
+  lock: () => lock(),
+  'open-here': () => openOrLock(),
+  'try-again': () => location.reload(),
+  async 'save-original'() {
+    await exportFile(new File([JSON.stringify(await read('vault'))], `budget-original-${todayISO()}.json`, { type: 'application/json' }));
+  },
+  reveal(_, button) {
+    const show = button.getAttribute('aria-pressed') !== 'true';
+    showSecrets(button.closest('form'), show);
+  },
+  suggest(_, button) {
+    const form = button.closest('form');
+    form.elements.passcode.value = form.elements.again.value = suggestPassphrase();
+    showSecrets(form, true);
+  },
   'change-passcode'() {
-    openSheet('Change passcode', h`${G.passcodeField('current', 'Current passcode')}${G.newPasscodeFields}
-      <p class="muted small">A forgotten passcode can’t be recovered. Older backups keep their old passcode, so save a new backup afterwards.</p>
-      <p class="error" role="alert"></p><button class="btn main">Change passcode</button>`, async (data) => {
-      await openWithPasscode(await read('vault'), data.get('current'));
+    const { level = 'strong' } = session;
+    openSheet(level === 'none' ? 'Add a passcode' : 'Change passcode or lock type', h`
+      ${level === 'none' ? G.lockFields('strong', false) : G.lockFields(level, false, G.currentPasscode(session.level))}
+      <p class="muted small">Older backups keep the passcode they were made with, so save a new backup afterwards.</p>
+      <p class="error" role="alert"></p><button class="btn main">Save</button>`, async (data) => {
+      if (level !== 'none') await tryPasscode(await read('vault'), data.get('current'));
       const next = await newKeyFrom(data);
+      const backupsChange = ![level, next.level].every((l) => l !== 'strong'); // otherwise the backup password stays the same
       await photoLoad;
       const kept = photo; // locked with the new key too, or dropped if it could not be opened
       await commit((s) => {
-        s.settings.lastBackupAt = null;
+        if (backupsChange && s.settings.lastBackupAt) s.settings.passcodeChanged = true;
         if (!kept) B.setLook(s, { photo: false, backupPhoto: false });
       }, next, kept);
       closeSheet();
       render();
-      toast('Passcode changed. Save a new backup.');
+      toast(next.level === 'none' ? 'Passcode removed' : 'Passcode saved');
     });
   },
 
   async backup() {
-    if (!await exportFile(await backupFile(state, session))) return;
-    await commit((s) => { s.settings.lastBackupAt = today; });
+    const key = await backupSession();
+    if (!key) { actions['backup-password'](); return; }
+    if (!await exportFile(await backupFile(state, key))) return;
+    await commit((s) => B.backedUp(s, today));
+    closeSheet();
     render();
     toast('Encrypted backup saved');
+  },
+  /** Saving the file is a separate tap, because iPhones only allow sharing right after one. */
+  'backup-password'() {
+    openSheet('Choose a backup password', h`${G.backupPasswordFields}<p class="error" role="alert"></p><button class="btn main">Continue</button>`, async (data) => {
+      if (data.get('passcode') !== data.get('again')) throw new B.BudgetError('The two passwords don’t match.');
+      const mine = session;
+      const key = await createBackupKey(data.get('passcode'));
+      if (session !== mine) return;
+      await write('backupKey', key);
+      openSheet('Backup password saved', h`<p>Your next backup files open with this password. Older files keep the one they were made with.</p>
+        <button type="button" class="btn main" data-act="backup">Save encrypted backup</button>`);
+    });
   },
   async reset() {
     const yes = await ask('Reset to empty?', 'This permanently deletes every balance and all your history. Back up first if you might want it later.', 'Reset to empty', true);
@@ -648,8 +785,23 @@ function replace(target, source) {
 const backupFile = async (data, key) =>
   new File([JSON.stringify(await seal(JSON.stringify(data.settings.appearance.backupPhoto && photo ? { ...data, photo } : data), key))], `budget-backup-${today}.json`, { type: 'application/json' });
 
+/** A strong passcode protects backups too. Otherwise they use the backup password, or null if none is set yet. */
+async function backupSession() {
+  if (!session.level || session.level === 'strong') return session;
+  const key = await read('backupKey').catch(() => null);
+  return key?.key ? key : null;
+}
+
+function showSecrets(form, show) {
+  form.querySelectorAll('[data-secret]').forEach((el) => { el.type = show ? 'text' : 'password'; });
+  const button = $('[data-act=reveal]', form);
+  button.textContent = show ? 'Hide' : 'Show';
+  button.setAttribute('aria-pressed', show);
+}
+
 /** Opens the iPhone share menu, or downloads on a computer. False means the person backed out. */
 async function exportFile(file) {
+  pickingAt = Date.now();
   if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return true; } catch (error) {
       if (error.name === 'AbortError') return false;
@@ -678,17 +830,23 @@ function showPlan() {
 const forms = {
   unlock: (data) => unlock(data.get('passcode')),
   async 'first-passcode'(data) {
-    if (data.get('passcode') === data.get('again') && !data.has('understood')) throw new B.BudgetError('Tick “I understand” to continue.');
-    firstRun = { session: await newKeyFrom(data) };
+    const key = await newKeyFrom(data);
+    if (firstRun.state) { // a backup is open and only needed a lock
+      if (key.level === 'strong') delete firstRun.backupKey;
+      firstRun.session = key;
+      await startBudget('Backup restored');
+      return;
+    }
+    firstRun = { session: key, lockAfter: minutesOr(data.get('lockAfter')) };
     showSetup();
   },
   async setup(data) {
     const next = readSetup(data);
     if (!session) { await firstBackup(next); return; }
     await commit((s) => { // setting up again: encryption is already on, and the look is kept
-      const { appearance } = s.settings;
+      const { appearance, lockAfter, backupEvery } = s.settings;
       replace(s, next);
-      s.settings.appearance = appearance;
+      Object.assign(s.settings, { appearance, lockAfter, backupEvery });
     });
     payForm = newPayForm();
     resetPeriod();
@@ -769,8 +927,13 @@ document.addEventListener('input', (event) => {
   }
 });
 
+// Choosing a file or sharing one can briefly leave the app. That alone shouldn't lock it.
+let pickingAt = 0;
+document.addEventListener('click', (event) => { if (event.target.type === 'file') pickingAt = Date.now(); }, true);
+
 document.addEventListener('change', async (event) => {
   const el = event.target;
+  if (el.name === 'lockAfter') $('[data-meaning]', el.closest('label')).textContent = G.lockAfterMeaning(el.value);
   try {
     if (el.form && el.name) {
       el.dataset.touched = '1';
@@ -787,9 +950,12 @@ document.addEventListener('change', async (event) => {
       const key = el.dataset.setting;
       await commit((s) => {
         if (key === 'resetTo') B.setLeftoverTo(s, el.value, today);
+        else if (key === 'lockAfter') B.setLockAfter(s, minutesOr(el.value));
+        else if (key === 'backupEvery') B.setBackupEvery(s, el.value ? Number(el.value) : null);
         else if (key === 'weekStartsOn') B.setWeekStart(s, Number(el.value), today);
         else s.settings[key] = el.value || null;
       });
+      if (key === 'lockAfter') { if (typeof state.settings.lockAfter === 'number') stayUnlocked(true); else forgetKey(); }
       resetPeriod();
       render();
       toast('Saved');
@@ -819,20 +985,21 @@ async function restore(file) {
     await confirmRestore(readBackup(await openWithKey(box, session)));
     return;
   }
-  openSheet('Open backup', h`${G.passcodeField('passcode', 'Passcode for this backup', 'The one you had when you made it.')}
+  openSheet('Open backup', h`${G.backupLogin(box.level)}
     <p class="error" role="alert"></p><button class="btn main">Open backup</button>`, async (data) => {
     const opened = await openWithPasscode(box, data.get('passcode'));
     const found = readBackup(opened.text);
     if (session) { await confirmRestore(found); return; }
     B.setLook(found.next, { photo: !!found.photo });
-    await writeAll({ // new phone: keep the backup's passcode
-      vault: await seal(JSON.stringify(found.next), opened.session),
-      photo: found.photo && await seal(found.photo, opened.session),
-    });
+    firstRun = { session: opened.session, state: found.next, photo: found.photo };
+    if (box.level === 'backup') { // the backup password isn't a passcode, so choose a lock for this device
+      firstRun.backupKey = await createBackupKey(data.get('passcode'), box.salt, box.iterations);
+      closeSheet();
+      showGate(G.welcome(true));
+      return;
+    }
     closeSheet();
-    openBudget(found.next, opened.session);
-    toast('Backup restored');
-    await catchUp();
+    await startBudget('Backup restored'); // new phone: keep the backup's passcode
   });
 }
 
@@ -853,7 +1020,11 @@ async function confirmRestore({ next, photo: found }) {
   await photoLoad;
   const nextPhoto = found ?? (next.settings.appearance.photo ? photo : null);
   B.setLook(next, { photo: !!nextPhoto });
-  await commit((s) => replace(s, next), null, nextPhoto);
+  await commit((s) => { // the lock and reminder belong to this device, not to the backup
+    const { lockAfter, backupEvery, lastBackupAt, passcodeChanged } = s.settings;
+    replace(s, next);
+    Object.assign(s.settings, { lockAfter, backupEvery, lastBackupAt, passcodeChanged });
+  }, null, nextPhoto);
   resetPeriod();
   closeSheet();
   render();
@@ -904,7 +1075,13 @@ addEventListener('hashchange', () => { limit = 50; closeSheet(); render(); scrol
 // Coming back to the app on a later day: refresh the date and check payouts.
 document.addEventListener('visibilitychange', async () => {
   document.body.classList.toggle('covered', document.hidden);
-  if (!document.hidden) lockIfIdle();
+  if (document.hidden) {
+    if (state?.settings.lockAfter === 'now' && session.level !== 'none' && Date.now() - pickingAt > 2 * MINUTE) lock();
+    else stayUnlocked(true);
+  } else {
+    pickingAt = 0;
+    lockIfIdle();
+  }
   if (document.hidden || !state || todayISO() === today) return;
   today = todayISO();
   resetPeriod();
@@ -920,14 +1097,14 @@ window.visualViewport?.addEventListener('resize', () => {
 });
 
 for (const type of ['pointerdown', 'keydown', 'input', 'scroll']) {
-  addEventListener(type, () => { lockIfIdle(); lastActive = Date.now(); }, { capture: true, passive: true });
+  addEventListener(type, () => { lockIfIdle(); lastActive = Date.now(); stayUnlocked(); }, { capture: true, passive: true });
 }
 setInterval(lockIfIdle, 1000);
 
 async function start() {
   if (!globalThis.crypto?.subtle) { showGate(G.blocked()); return; }
   try {
-    if (await read('vault')) showLock(); else showGate(G.welcome());
+    if (await read('vault')) await openOrLock(); else showGate(G.welcome());
   } catch (error) {
     console.error(error);
     showGate(h`<h1>Your data could not be opened</h1><p>Nothing was changed. Close the app fully and open it again. If you are in a Private tab, use a normal one.</p>`);

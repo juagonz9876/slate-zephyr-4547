@@ -5,10 +5,12 @@ import { MAX_CENTS } from './money.js';
 import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, periodOf, previousMonth } from './dates.js';
 import { MAX_DIM, MODES, defaultLook } from './theme.js';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
+/** Saved data that this version can't bring up to date. The saved copy must be left exactly as it is. */
+export class UpdateError extends BudgetError {}
 const fail = (message) => { throw new BudgetError(message); };
 
 let counter = 0;
@@ -540,7 +542,58 @@ export function resetToEmpty(state, today) {
   state.settings.lastBackupAt = null;
 }
 
+// ---------- Lock and backup settings ----------
+
+/** 'now' locks on leaving the app. 'old' is how versions before 1.5 worked, kept for people who had them. The rest are minutes. */
+export const LOCK_AFTER = ['now', 'old', 5, 60, 1440];
+const everyIsValid = (days) => days === null || (Number.isInteger(days) && days >= 1 && days <= 365);
+
+export function setLockAfter(state, value) {
+  if (!LOCK_AFTER.includes(value)) fail('That choice is not available.');
+  state.settings.lockAfter = value;
+}
+
+export function setBackupEvery(state, days) {
+  if (!everyIsValid(days)) fail('That choice is not available.');
+  state.settings.backupEvery = days;
+}
+
+export function backedUp(state, today) {
+  Object.assign(state.settings, { lastBackupAt: today, passcodeChanged: false });
+}
+
+/** Why a backup is due: 'never', 'changed' (the passcode) or 'old'. Null when there is nothing to remind about. */
+export function backupDue(state, today) {
+  const { backupEvery, lastBackupAt, passcodeChanged } = state.settings;
+  if (!backupEvery || state.isSample || !state.history.length) return null;
+  if (!lastBackupAt) return 'never';
+  if (passcodeChanged) return 'changed';
+  return today > addDays(lastBackupAt, backupEvery) ? 'old' : null;
+}
+
 // ---------- Reading saved data ----------
+
+/**
+ * Opens the data saved on this device, updating it if an older version saved it.
+ * It works on a copy and checks that no money, history or setup changed. Any problem throws UpdateError and nothing is saved.
+ */
+export function openSaved(text) {
+  let saved;
+  try {
+    saved = JSON.parse(text);
+    if (saved.schemaVersion === SCHEMA_VERSION) return saved;
+    if (saved.schemaVersion > SCHEMA_VERSION) throw new BudgetError('Your data was saved by a newer version of the app. Close the app fully and open it again to get the newest version.');
+    const next = upgrade(structuredClone(saved));
+    checkState(next);
+    const facts = (s) => JSON.stringify([s.history, s.categories, s.scheduledPayouts, s.isSample, s.settings.spendingEnvelopeId,
+      s.envelopes.map(({ cushion, ...rest }) => rest)]);
+    if (facts(next) !== facts(saved)) throw new Error('the update changed the budget');
+    return next;
+  } catch (error) {
+    if (!(error instanceof BudgetError)) console.error(error);
+    throw new UpdateError(error instanceof BudgetError ? error.message : 'This version of the app couldn’t update your saved data.');
+  }
+}
 
 /** Turns decrypted text back into data and refuses anything damaged, so it can't replace good data. */
 export function readState(text) {
@@ -559,6 +612,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 1) s = from1to2(s);
   if (s?.schemaVersion === 2) s = from2to3(s);
   if (s?.schemaVersion === 3) s = from3to4(s);
+  if (s?.schemaVersion === 4) s = from4to5(s);
   return s;
 }
 
@@ -603,6 +657,11 @@ function from3to4(s) {
       appearance: defaultLook(),
     },
   };
+}
+
+/** Version 5 added lock and backup choices. The lock keeps working the way it did. */
+function from4to5(s) {
+  return { ...s, schemaVersion: 5, settings: { ...s.settings, lastBackupAt: s.settings.lastBackupAt ?? null, lockAfter: 'old', backupEvery: 7, passcodeChanged: false } };
 }
 
 export function checkState(s) {
@@ -654,6 +713,8 @@ export function checkState(s) {
     && (['ask', 'leave'].includes(reset.to) || envIds.has(reset.to)), 'leftover money');
   ok(lookIsValid(s.settings.appearance), 'appearance');
   ok(isSchedule(s.settings.paySchedule), 'pay schedule');
+  ok(LOCK_AFTER.includes(s.settings.lockAfter) && everyIsValid(s.settings.backupEvery) && typeof s.settings.passcodeChanged === 'boolean', 'lock and backup');
+  ok(s.settings.lastBackupAt === null || isDate(s.settings.lastBackupAt), 'last backup');
   const week = s.settings.weekStartsOn;
   ok(Number.isInteger(week) && week >= 0 && week <= 6, 'settings');
 }

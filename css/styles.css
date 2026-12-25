@@ -69,7 +69,7 @@ button { border: 0; background: none; cursor: pointer; touch-action: manipulatio
 .link { min-height: 44px; padding: 8px 0; color: var(--link); font-weight: 600; }
 
 .field { display: block; }
-.field > span, legend { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+.field > span, .field > label > span, legend { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; padding: 0; }
 .field > small { display: block; margin-top: 6px; color: var(--muted); font-size: 14px; }
 input:not([type=checkbox]):not([type=radio]), select {
   width: 100%; min-width: 0; min-height: 52px; padding: 12px 14px; border-radius: 14px;
@@ -186,6 +186,12 @@ nav:empty { display: none; }
 .presets [aria-pressed=true] { background: var(--paper); color: var(--ink); }
 .tick { width: 26px; height: 26px; flex: none; accent-color: var(--paper); }
 .pair { align-items: flex-end; }
+
+/* Passcodes */
+.offscreen { position: absolute !important; width: 1px !important; min-height: 1px !important; height: 1px !important; padding: 0 !important; border: 0 !important; opacity: 0; pointer-events: none; }
+.links { display: flex; gap: 22px; flex-wrap: wrap; }
+.choice { align-items: flex-start; padding: 8px 0; }
+.choice input { margin-top: 2px; }
 
 /* Appearance */
 .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

@@ -1,0 +1,76 @@
+// Opens the app in this computer's Chrome, hidden and with a throwaway profile, for checks that need a real browser.
+// Set CHROME to its path if it is installed somewhere unusual.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const chromePath = () => [process.env.CHROME, join(process.env.ProgramFiles ?? '', 'Google/Chrome/Application/chrome.exe'),
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
+
+// Small helpers available to every script run in the page.
+const PAGE = `const q=s=>document.querySelector(s),w=ms=>new Promise(r=>setTimeout(r,ms)),txt=()=>document.body.innerText;
+  const until=async(f,ms=15000)=>{const t=Date.now();for(;;){const v=await f();if(v)return v;if(Date.now()-t>ms)throw new Error('waited too long for '+f);await w(40)}};
+  const fill=(root,values)=>{for(const [n,v] of Object.entries(values)){const all=[...q(root).querySelectorAll('[name="'+n+'"]')];const el=all.find(e=>e.type==='radio'&&e.value===v)??all[0];if(!el)throw new Error('no field '+n);if(el.type==='radio'||el.type==='checkbox')el.checked=!!v;else el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}};
+  const submit=async(f)=>{const el=q(f);el.requestSubmit();await until(()=>!el.isConnected||!el.dataset.busy)};
+  const go=async(to)=>{location.hash=to;await w(150)};
+  const give=(sel,file)=>{const d=new DataTransfer();d.items.add(file);const i=q(sel);i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))};
+  const dbDo=(mode,f)=>new Promise((res,rej)=>{const o=indexedDB.open('budget-app',1);o.onupgradeneeded=()=>o.result.createObjectStore('kv');o.onsuccess=()=>{const t=o.result.transaction('kv',mode);const r=f(t.objectStore('kv'));t.oncomplete=()=>{o.result.close();res(r?.result)};t.onabort=()=>rej(t.error)}});
+  const get=(k)=>dbDo('readonly',s=>s.get(k)),put=(k,v)=>dbDo('readwrite',s=>s.put(v,k)),wipe=()=>dbDo('readwrite',s=>s.clear());`;
+
+export async function openBrowser(url) {
+  const path = chromePath();
+  if (!path) throw new Error('Chrome was not found. Set CHROME to its path.');
+  const profile = mkdtempSync(join(tmpdir(), 'budget-check-'));
+  const chrome = spawn(path, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const port = await new Promise((resolve, reject) => {
+    let said = '';
+    chrome.stderr.on('data', (d) => { said += d; const m = said.match(/ws:\/\/[^:]+:(\d+)/); if (m) resolve(m[1]); });
+    setTimeout(() => reject(new Error('Chrome did not start')), 20_000);
+  });
+  const target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r) => { ws.onopen = r; });
+  let n = 0;
+  const waiting = new Map();
+  const errors = [];
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.id) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); if (m.error) no(new Error(m.error.message)); else ok(m.result); return; }
+    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) errors.push(m.params.args.map((a) => a.description ?? a.value).join(' '));
+  };
+  const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params })); });
+  await Promise.all(['Runtime.enable', 'Page.enable'].map((m) => send(m)));
+  await send('Emulation.setDeviceMetricsOverride', { width: 440, height: 956, deviceScaleFactor: 1, mobile: true });
+
+  const run = async (code) => {
+    const r = await send('Runtime.evaluate', { expression: `(async()=>{${PAGE}${code}})()`, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const load = async () => {
+    await send('Page.navigate', { url });
+    for (let i = 0; ; i++) {
+      await wait(100);
+      try { if (await run("return document.readyState==='complete'&&!!q('#main h1')")) return; } catch { /* still loading */ }
+      if (i > 150) throw new Error('The page did not load');
+    }
+  };
+  const close = async () => {
+    await send('Browser.close').catch(() => {});
+    await wait(700);
+    try { rmSync(profile, { recursive: true, force: true }); } catch { /* the system clears temporary files later */ }
+  };
+  return { run, load, send, close, errors };
+}
+
+export async function serve(folder, port) {
+  const server = spawn(process.execPath, [join(folder, 'tools/serve.mjs'), String(port)], { stdio: 'ignore' });
+  for (let i = 0; i < 100; i++) {
+    await wait(100);
+    try { await fetch(`http://localhost:${port}/sw.js`); return { stop: async () => { server.kill(); await wait(300); } }; } catch { /* not up yet */ }
+  }
+  throw new Error('The test server did not start');
+}

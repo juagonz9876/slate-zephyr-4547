@@ -1,0 +1,109 @@
+// The data safety rule, checked in a real browser: installs every released version, saves made-up data with it, and updates
+// it to the files in this folder. Run it before every upload: node tools/check-updates.mjs
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openBrowser, serve } from './browser.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const saved = join(root, 'tests/saved');
+const versionIn = (folder) => readFileSync(join(folder, 'js/app.js'), 'utf8').match(/VERSION = '([^']+)'/)[1];
+const stampIn = (folder) => readFileSync(join(folder, 'sw.js'), 'utf8').match(/STAMP = '([^']+)'/)[1];
+const git = (...args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1e8 });
+
+function checkout(commit) {
+  const folder = mkdtempSync(join(tmpdir(), 'budget-old-'));
+  for (const file of git('ls-tree', '-r', '--name-only', commit).toString().trim().split('\n').filter((f) => !f.startsWith('tests/'))) {
+    mkdirSync(dirname(join(folder, file)), { recursive: true });
+    writeFileSync(join(folder, file), git('show', `${commit}:${file}`));
+  }
+  return folder;
+}
+
+async function check({ version, commit, state, backup, passcode }, port) {
+  const results = [];
+  const ok = (name, value) => results.push([value === true, `${version}: ${name}`, value]);
+  const old = checkout(commit);
+  const page = await openBrowser(`http://localhost:${port}/`);
+  const { run, load } = page;
+  let server = await serve(old, port);
+  try {
+    const hasPhotos = state.settings.appearance !== undefined;
+    const readAll = `const V=await import('/js/vault.js');const all=async()=>{const {text,session}=await V.openWithPasscode(await get('vault'),'${passcode}');const p=await get('photo');return {state:JSON.parse(text),photo:p?await V.openWithKey(p,session):null}};`;
+    const unlock = `await until(()=>q('[data-unlock]')&&!q('[data-unlock]').disabled);q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>q('#tabs button'));await w(300);if(q('#sheet').open)q('#sheet [data-act=close]').click();await w(100);`;
+    const buy = (note) => `await go('home');q('[data-act=purchase]').click();await until(()=>q('#sheet [name=amount]'));fill('#sheet',{amount:'0.01',note:'${note}'});q('#sheet form').requestSubmit();await until(()=>/below zero/.test(q('#sheet-title').textContent)||q('#toast').textContent==='Purchase saved');if(q('#sheet').open)q('#sheet form').requestSubmit();await until(()=>q('#toast').textContent==='Purchase saved');`;
+
+    await load();
+    // The old version's own code writes the data, with a made-up picture where it can have one.
+    await run(`const V=await import('/js/vault.js');const s=${JSON.stringify(state)};const key=await V.createKey('${passcode}');
+      if(${hasPhotos}){const c=document.createElement('canvas');c.width=600;c.height=900;const x=c.getContext('2d');for(let i=0;i<300;i++){x.fillStyle='hsl('+i*37%360+' 80% 50%)';x.fillRect(i*91%600,i*57%900,60,60)}
+        s.settings.appearance.photo=true;await put('photo',await V.seal(c.toDataURL('image/jpeg',.8).split(',')[1],key))}
+      await put('vault',await V.seal(JSON.stringify(s),key));`);
+    await load();
+    await run(unlock);
+    ok('the old version is running and saves a purchase', await run(`${buy('Bought before the update')}await go('settings');return /Version ${version.replaceAll('.', '\\.')}/.test(txt())`));
+    await run(`await navigator.serviceWorker.ready`);
+    const before = await run(`${readAll}return {...await all(),raw:JSON.stringify(await get('vault'))}`);
+
+    await server.stop();
+    server = await serve(root, port);
+    await load();
+    await run(`await until(async()=>(await caches.keys()).join()==='budget-app-${stampIn(root)}',30000);await w(300)`);
+    await load();
+    ok('after the update it still asks for the same passcode', await run(`return q('h1').textContent==='Budget is locked'`));
+    await run(unlock);
+    ok('the new version is running', await run(`await go('settings');return /Version ${versionIn(root).replaceAll('.', '\\.')}/.test(txt())`));
+    const shown = `await go('home');return [...document.querySelectorAll('.envelope .amount')].map(e=>e.textContent).join()`;
+    const money = (cents) => `${cents < 0 ? '−' : ''}$${(Math.abs(cents) / 100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ',')}`;
+    const expected = before.state.envelopes.filter((e) => !e.archived).map((e) => money(e.balanceCents)).join();
+    const now = await run(shown);
+    ok('every balance is the same on screen', now === expected || [expected, now]);
+    ok('looking around did not rewrite the saved data', await run(`return JSON.stringify(await get('vault'))===${JSON.stringify(before.raw)}`));
+    if (hasPhotos) ok('the photo and theme are back', await run(`await until(()=>q('#backdrop').classList.contains('photo'));return document.documentElement.classList.contains('light')`));
+
+    await run(buy('Bought after the update'));
+    const after = await run(`${readAll}return all()`);
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const added = after.state.history.at(-1);
+    ok('all earlier history is untouched', same(after.state.history.slice(0, -1), before.state.history) && added.note === 'Bought after the update');
+    ok('envelopes, payouts and categories are untouched', same(after.state.envelopes.map((e) => ({ ...e, balanceCents: e.balanceCents - (e.id === added.envelopeId ? added.amountCents : 0) })), before.state.envelopes)
+      && same([after.state.scheduledPayouts, after.state.categories], [before.state.scheduledPayouts, before.state.categories]));
+    const lost = Object.entries(before.state.settings).filter(([k, v]) => !['reset', 'features'].includes(k) && !same(after.state.settings[k], v)).map(([k]) => k);
+    for (const group of ['reset', 'features']) for (const [k, v] of Object.entries(before.state.settings[group] ?? {})) if (!same(after.state.settings[group][k], v)) lost.push(`${group}.${k}`);
+    ok('every setting is kept', lost.length === 0 || lost);
+    ok('the photo is kept', after.photo === before.photo && !!after.photo === hasPhotos);
+    await load();
+    await run(unlock);
+    ok('it opens again after saving in the new format', await run(`await go('history');return /Bought before the update/.test(txt())&&/Bought after the update/.test(txt())`));
+
+    const restore = (then) => `give('[data-restore]',new File([${JSON.stringify(JSON.stringify(backup))}],'backup.json'));await until(()=>q('#sheet [name=passcode]'));q('#sheet [name=passcode]').value='${passcode}';await submit('#sheet form');${then}`;
+    const matches = `const n=(await all()).state,o=${JSON.stringify(state)};return JSON.stringify([n.history,n.scheduledPayouts])===JSON.stringify([o.history,o.scheduledPayouts])&&n.envelopes.every((e,i)=>e.balanceCents===o.envelopes[i].balanceCents)`;
+    ok('its old backup file replaces the budget', await run(`await go('settings');${restore("await until(()=>/Replace everything/.test(q('#sheet-title').textContent));q('#sheet form').requestSubmit();await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));
+    await run('await wipe()');
+    await load();
+    ok('its old backup file opens on a new phone', await run(`${restore("await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));
+    ok('no page errors', page.errors.length === 0 || page.errors);
+
+    // An update that can't work must leave everything as it is.
+    for (const [what, damage] of [['damaged data', 's.envelopes[0].balanceCents+=1'], ['data from a newer version', 's.schemaVersion=99']]) {
+      const kept = await run(`const V=await import('/js/vault.js');const s=${JSON.stringify(state)};${damage};await wipe();const b=await V.seal(JSON.stringify(s),await V.createKey('${passcode}'));await put('vault',b);return JSON.stringify(b)`);
+      await load();
+      ok(`${what}: a clear message, and nothing is overwritten`, await run(`q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>/data is safe/.test(q('h1').textContent));await w(200);
+        return JSON.stringify(await get('vault'))===${JSON.stringify(kept)}&&/Nothing was changed or deleted/.test(txt())&&!!q('[data-act=save-original]')`));
+    }
+  } catch (error) { ok('finished', String(error.stack).slice(0, 700)); } finally {
+    await server.stop();
+    await page.close();
+    rmSync(old, { recursive: true, force: true });
+  }
+  return results;
+}
+
+const releases = readdirSync(saved).map((f) => JSON.parse(readFileSync(join(saved, f), 'utf8')));
+const results = (await Promise.all(releases.map((r, i) => check(r, 8110 + i)))).flat();
+for (const [good, name, value] of results) console.log(good ? 'ok  ' : 'FAIL', name, good ? '' : value);
+const failed = results.filter(([good]) => !good).length;
+console.log(`${results.length - failed} passed, ${failed} failed. Updated to ${versionIn(root)} from ${releases.map((r) => r.version).join(', ')}.`);
+process.exitCode = failed ? 1 : 0;

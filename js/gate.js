@@ -7,27 +7,69 @@ import { COLORS, PRESETS, SUGGESTED } from './seed.js';
 
 const error = h`<p class="error" role="alert"></p>`;
 
-export const passcodeField = (name, label, hint = '') => h`<label class="field"><span>${label}</span>
-  <input type="password" name="${name}" inputmode="numeric" autocomplete="off" maxlength="64">${hint ? h`<small>${hint}</small>` : ''}</label>`;
+/** Lets a password manager tell the app's passcode and the backup password apart. There is no real user name. */
+const account = (name) => h`<input class="offscreen" type="text" name="username" value="${name}" autocomplete="username" readonly tabindex="-1" aria-hidden="true">`;
 
-export const newPasscodeFields = h`
-  ${passcodeField('passcode', 'New passcode', 'At least 6 digits. 12 or more is far harder to crack if someone copies your data.')}
-  ${passcodeField('again', 'Type it again')}`;
+export const passcodeField = (name, label, { hint = '', auto = 'current-password', digits = false } = {}) => h`<div class="field"><label><span>${label}</span>
+  <input type="password" name="${name}" data-secret inputmode="${digits ? 'numeric' : 'text'}" autocomplete="${auto}" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="128"></label>
+  ${hint ? h`<small>${hint}</small>` : ''}</div>`;
+const reveal = h`<button type="button" class="link" data-act="reveal" aria-pressed="false">Show</button>`;
+const suggest = h`<button type="button" class="link" data-act="suggest">Suggest a passphrase</button>`;
+
+const newFields = (label) => h`${passcodeField('passcode', label, { auto: 'new-password' })}${passcodeField('again', 'Type it again', { auto: 'new-password' })}`;
+
+export const LEVELS = {
+  strong: ['Strong passcode', 'At least 6 letters, numbers, symbols or spaces. This protects you best if someone copies the data off your phone.'],
+  short: ['Short passcode', '4 to 6 digits. This keeps people out of the app, but someone skilled who copied the data off your phone could try every number.'],
+  none: ['No passcode', 'Anyone who can open your phone can open your budget, because only the phone’s own lock protects the saved data.'],
+};
+
+const DURATION = { 5: '5 minutes', 60: '1 hour', 1440: '1 day' };
+export const lockAfterLabel = (value) => ({ now: 'Right away', old: 'After 2 minutes, and every time it opens' }[value] ?? DURATION[value]);
+/** What each choice means for safety, in plain words. */
+export const lockAfterMeaning = (value) => ({
+  now: 'It locks when you leave the app, or after 2 minutes without a tap. Nothing that opens your data stays on the phone.',
+  old: 'This is how the app worked before. Nothing that opens your data stays on the phone after you close it.',
+}[value] ?? `For ${DURATION[value]} after your last tap, the app opens without the passcode, even if you closed it. To do that, the key to your data stays saved on this phone, so anyone who picks up your unlocked phone in that time can open your budget. After that the app refuses the key, and erases it the next time it opens.`);
+
+export const lockAfterField = (selected, attributes) => h`<label class="field"><span>Lock again after</span><select ${attributes}>
+  ${['now', ...(selected === 'old' ? ['old'] : []), 5, 60, 1440].map((v) => h`<option value="${v}" ${v === selected ? h`selected` : ''}>${lockAfterLabel(v)}</option>`)}</select>
+  <small data-meaning>${lockAfterMeaning(selected)}</small></label>`;
+
+/** Choosing a security level and its passcode. `first` adds the choices that are only asked once, `current` the field for the old passcode. */
+export const lockFields = (level, first, current = '') => h`${account('Budget')}${current}
+  <fieldset class="stack"><legend>How should the app lock?</legend>
+    ${Object.entries(LEVELS).map(([id, [name, about]]) => h`<label class="check choice"><input type="radio" name="level" value="${id}" ${id === level ? h`checked` : ''}>
+      <span><strong>${name}</strong><br><span class="muted small">${about}</span></span></label>`)}</fieldset>
+  <div class="stack" data-when="level:strong|short">
+    ${newFields('New passcode')}
+    <div class="links">${reveal}<span data-when="level:strong">${suggest}</span></div>
+    ${first ? lockAfterField(5, h`name="lockAfter"`) : ''}
+    <div class="notice alert" style="margin-bottom:0"><strong>A forgotten passcode can’t be recovered.</strong>
+      There is no reset. Without it, the data on this phone can’t be opened.</div>
+    <label class="check"><input type="checkbox" name="understood"> I understand</label></div>`;
+
+export const backupPasswordFields = h`${account('Budget backup')}
+  <p>Backup files leave your phone, so they need a stronger password than the app does. You’ll only type it here and when you restore.</p>
+  ${newFields('Backup password')}<div class="links">${reveal}${suggest}</div>
+  <p class="muted small">At least 6 letters, numbers, symbols or spaces. Longer is safer. Write it down somewhere safe: without it, a backup can’t be opened.</p>`;
+
+export const currentPasscode = (level) => passcodeField('current', 'Current passcode', { digits: !level || level === 'short' });
+export const backupLogin = (level) => h`${account(level === 'backup' ? 'Budget backup' : 'Budget')}
+  ${passcodeField('passcode', level === 'backup' ? 'Backup password' : 'Passcode for this backup', { hint: 'The one you had when you made it.', digits: !level || level === 'short' })}
+  <div class="links">${reveal}</div>`;
 
 export const blocked = () => h`<h1>This address isn’t secure</h1>
   <p>Encryption only works on an https address, so the app won’t open here. Nothing was saved.</p>`;
 
-export const welcome = () => h`<h1>Create your passcode</h1>
+export const welcome = (restored = false) => h`<h1>${restored ? 'Your backup is open' : 'Choose your lock'}</h1>
   <form class="card stack" data-form="first-passcode" novalidate>
-    <p>Your passcode locks the app and encrypts everything in it.</p>
-    ${newPasscodeFields}
-    <div class="notice alert" style="margin-bottom:0"><strong>A forgotten passcode can’t be recovered.</strong>
-      There is no reset. Without it, your data and your backups can never be opened.</div>
-    <label class="check"><input type="checkbox" name="understood"> I understand</label>
+    <p>${restored ? 'Now choose how to lock the app on this device.' : 'Your budget stays on this device. You can change this later in Settings.'}</p>
+    ${lockFields('strong', !restored)}
     ${error}<button class="btn main">Continue</button></form>
-  <h2>Already have a backup?</h2>
+  ${restored ? '' : h`<h2>Already have a backup?</h2>
   <label class="btn" style="position:relative">Restore from a file
-    <input type="file" data-restore accept=".json,application/json" style="position:absolute;inset:0;opacity:0;width:100%"></label>`;
+    <input type="file" data-restore accept=".json,application/json" style="position:absolute;inset:0;opacity:0;width:100%"></label>`}`;
 
 const cancel = (restart) => (restart ? h`<button type="button" class="btn" data-act="setup-cancel">Keep my current budget</button>` : '');
 
@@ -127,10 +169,22 @@ export const ownSheet = (index) => h`<label class="field"><span>Name</span><inpu
 
 export const firstBackup = (exported) => h`<h1>Save a backup first</h1>
   <div class="card stack"><p>Encryption turns on after you save an encrypted backup file. Keep it somewhere other than this phone, such as your computer.</p>
-    <p class="muted small">The file opens only with your passcode.</p>
+    <p class="muted small">The file opens only with your passcode. Without the passcode, nobody can open it, including you.</p>
     <button class="btn ${exported ? '' : 'main'}" data-act="first-export">${exported ? 'Save the file again' : 'Save encrypted backup'}</button>
     <button class="btn main" data-act="first-finish" ${exported ? '' : h`disabled`}>I have the file. Turn on encryption</button></div>`;
 
-export const locked = () => h`<h1>Budget is locked</h1>
-  <form class="card stack" data-form="unlock" novalidate>${passcodeField('passcode', 'Passcode')}
-    ${error}<button class="btn main" data-unlock>Unlock</button></form>`;
+export const locked = (level) => h`<h1>Budget is locked</h1>
+  <form class="card stack" data-form="unlock" novalidate>${account('Budget')}${passcodeField('passcode', 'Passcode', { digits: !level || level === 'short' })}
+    <div class="links">${reveal}</div>${error}<button class="btn main" data-unlock>Unlock</button></form>`;
+
+/** With no passcode there is nothing to unlock, but only one tab can use the budget at a time. */
+export const elsewhere = () => h`<h1>Budget is open in another tab</h1>
+  <div class="card stack"><p>Only one tab can be used at a time, so nothing gets overwritten.</p>
+    <button class="btn main" data-act="open-here">Use it here</button></div>`;
+
+/** The saved data could not be opened or updated. It is still there, exactly as it was. */
+export const updateFailed = (message, canCopy) => h`<h1>Your data is safe, but it could not be opened</h1>
+  <div class="card stack"><p>${message}</p><p><strong>Nothing was changed or deleted.</strong> Please don’t delete the app or clear its data, because that would erase your budget.</p>
+    ${canCopy ? h`<button class="btn main" data-act="save-original">Save a copy of the encrypted data</button>
+      <p class="muted small">The copy opens with your passcode once the app is fixed.</p>` : ''}
+    <button class="btn" data-act="try-again">Try again</button></div>`;

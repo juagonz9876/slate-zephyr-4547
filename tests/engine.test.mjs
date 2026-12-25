@@ -737,7 +737,7 @@ test('upgrade: data saved by version 1 keeps every cent and setting', () => {
   old.settings = { spendingEnvelopeId: 'env-spending', weekStartsOn: 2, paydayWeekday: 2, lastBackupAt: null };
   old.envelopes.forEach((e) => { delete e.cushion; });
   const s = B.readState(JSON.stringify(old));
-  assert.equal(s.schemaVersion, 4);
+  assert.equal(s.schemaVersion, B.SCHEMA_VERSION);
   assert.equal(s.settings.reset.to, 'ask');
   assert.equal(B.hasFeature(s, 'reset'), false); // an update never switches this on
   assert.deepEqual(s.history, now.history);

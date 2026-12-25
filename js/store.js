@@ -2,6 +2,9 @@
 //   vault     the encrypted data
 //   photo     the encrypted background photo, if there is one
 //   attempts  how many wrong passcodes were tried, and when
+//   open      the key, while "Lock again after" keeps the app unlocked. It can be used here but not copied out as text.
+//   deviceKey the key itself, only when "No passcode" is chosen
+//   backupKey a key that can make backup files but not open them, for short passcodes and "No passcode"
 
 const open = () => new Promise((resolve, reject) => {
   const req = indexedDB.open('budget-app', 1);

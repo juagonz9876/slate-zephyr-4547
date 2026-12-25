@@ -13,13 +13,19 @@ The owner is not a professional developer, so explain things in plain language.
 - **Never assume one person's setup.** Everything beyond envelopes is optional. If a feature is off, don't ask for it or show it.
 - **Never push without the owner's approval for that specific change.** Scan files and history for personal data first.
 - **No analytics, trackers, or third-party scripts or fonts.** Search engines are told to stay out.
+- **DATA SAFETY: an update must never lose or hide anyone's data.** This applies to every update.
+  - Every change to how data is saved raises `SCHEMA_VERSION` and adds a step to `upgrade()`. Keep every old step.
+  - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
+    version in a real browser and compares balances, history, settings, photos and old backups.
+  - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
+  - After committing a version for upload, run `node tools/save-release.mjs` and commit the file it adds to `tests/saved`.
+    Never edit or delete those files.
 - **All user data stays on the device.** The app makes no network requests except for its own files.
 - **Money is stored as integer cents, never floats.** Turn text into cents only with `parseMoney`.
-- Do as much as possible without asking. Stop only when the owner must act, and give exact steps.
+- Do as much as possible without asking. If the owner must act, give exact steps.
 
 ## Run and test (nothing to install; needs Node 22+)
-- Run: `node tools/serve.mjs`, then open http://localhost:8080. Encryption needs https or localhost, so a phone
-  can't use the app over plain Wi-Fi.
+- Run: `node tools/serve.mjs`, then open http://localhost:8080. Encryption needs https or localhost, so not over plain Wi-Fi.
 - Test: `node --test tests/*.test.mjs`
 - **After changing any app file: `node tools/stamp.mjs`.** Installed phones only update when the stamp in `sw.js`
   changes. A test fails if you forget. New app files must be added to `FILES` in `sw.js`.
@@ -32,8 +38,8 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/engine.js` | Every money rule. No screen or storage code. |
 | `js/money.js`, `js/dates.js` | Cents and calendar-date helpers |
 | `js/seed.js` | Suggested envelopes, presets and `newBudget()`, all at $0.00 |
-| `js/vault.js` | Passcode rules, encryption, wrong-passcode delays |
-| `js/store.js` | Saves the encrypted records in IndexedDB: the budget and the background photo |
+| `js/vault.js`, `js/words.js` | Passcode rules, encryption, wrong-passcode delays, staying unlocked, passphrase words |
+| `js/store.js` | Saves the records in IndexedDB. Its comments list them. |
 | `js/theme.js` | Themes and colors, and the math that keeps text readable |
 | `js/photo.js` | Shrinks and cleans a chosen photo |
 | `js/gate.js` | Setup and lock screens, feature names, schedule fields |
@@ -43,12 +49,17 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 
 - Balances change only through `addEntry`, `editEntry` and `voidEntry`, so each balance equals the sum of its history.
 - Every change goes through `commit()` in `app.js`: change a copy, encrypt and save it, then show it.
-- Data on disk and in backups is always encrypted (AES-256-GCM, PBKDF2-SHA-256 key from the passcode). The passcode is
-  never stored. The key and the readable data exist only in memory while unlocked; `lock()` drops both.
-- First run: passcode, pick-and-mix setup, encrypted backup, and only then is anything saved.
+- Data on disk and in backups is always encrypted (AES-256-GCM, PBKDF2-SHA-256 key from the passcode). The passcode is never stored.
+- Lock levels (`level` in the saved box): `strong` (any characters), `short` (4 to 6 digits, longer waits) and `none` (the key is
+  saved beside the data, so only the phone's lock protects it). No level means a digit passcode from before 1.5.
+- "Lock again after": minutes keep a non-extractable key in the `open` record until that long after the last tap. `now` and `old`
+  (how it worked before 1.5, kept for those who had it) keep nothing. `lock()` erases it. Changing the lock writes all its records at once.
+- `short` and `none` use a separate backup password. Only an encrypt-only key made from it is kept. Backups never use a weak passcode.
+- First run: lock, then pick-and-mix setup. A strong passcode also needs an encrypted backup before anything is saved.
+- Backup reminder: `backupDue()`. Lock and reminder settings belong to the device, so a restore keeps the device's own.
 - Setup is one form: tick suggested envelopes or add your own, then turn on extras. At least one envelope is needed, but
   no particular one. The presets (empty, simple, full) only fill in the form. `syncSetup()` keeps its menus matched to the ticks.
-- Each purchase has its own envelope. `defaultPurchaseEnvelope()` picks the last one used, then the main one, then the first.
+- Each purchase has an envelope. `defaultPurchaseEnvelope()` picks the last one used, then the main one, then the first.
 - `settings.spendingEnvelopeId` is the main spending envelope: shown first on Home, and where leftovers come from. It can be
   null, and every screen must cope with that.
 - Features: `payday`, `payouts`, `weekly` and `reset` are flags in `settings.features`. `cushion` is on while an envelope marked
@@ -66,18 +77,17 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   color: the `backed` class puts solid panels behind it. New screens must follow this.
 - Photos: redrawn on a canvas to drop location data, at most 1600 px and 600 KB, stored encrypted in their own record. The
   original is never stored. A photo goes into a backup only if the person ticks it. Never put photos in this repo or its tests.
-- Envelopes are all the same type. Never write code that checks for a specific envelope's name or id.
-  Differences are fields: `rule` (`fixed`, `ask`, `remainder` or null), `targetCents`, `withdrawalNeeds`, and so on.
+- Envelopes are all the same type. Never write code that checks for a specific envelope's name or id. Differences are fields: `rule` (`fixed`, `ask`, `remainder` or null), `targetCents`, `withdrawalNeeds`, and so on.
 - History is never deleted, except by Reset or Restore. Edits keep the old values; canceled entries stay at $0.00.
-- If the saved data's shape changes, raise `SCHEMA_VERSION` and add a step to `upgrade()`, which runs on unlock
-  and on restore. Phones in use hold older data, so keep every old step and test it.
+- Saved data is opened only through `openSaved()`, which updates a copy, checks it, and throws `UpdateError` if anything is off.
 
 ## Decisions made in Stage 1
+- Face ID is not built: no source confirms that passkeys can protect data in an iPhone Home Screen app. Try it on a real
+  iPhone first, and always keep the passcode as a way in. Don't claim password autofill works there either.
 - Spending Power, Gas, Food and Fun start as spendable. Each envelope can be switched in Settings.
 - If a capped envelope needs less than its payday amount to reach its target, it takes that much and the rest goes to its overflow envelope.
 - Leftover money is off by default and after an update. Only the Full example turns it on and picks Money Cushion;
-  everyone else starts on "Ask me each time". History entries are always called "Weekly leftover".
-- Several missed periods are asked about once. Closing the question leaves a reminder on Home.
+  everyone else starts on "Ask me each time". History entries are always called "Weekly leftover". Several missed periods are asked about once. Closing the question leaves a reminder on Home.
 - The cushion can't be switched off while it holds money, so no balance disappears from view.
 - Purchases and withdrawals may go below zero only after a warning. Recurring payouts always post, with a shortfall warning.
 
