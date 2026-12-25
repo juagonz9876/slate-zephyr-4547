@@ -16,7 +16,7 @@ import {
 import { suggestPassphrase } from './words.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -32,7 +32,7 @@ let today = todayISO();
 let busy = Promise.resolve();
 let payForm = newPayForm();
 let limit = 50;
-const noFilter = { search: '', period: null, categoryId: '', envelopeId: '', historyEnvelopeId: '' };
+const noFilter = { search: '', period: null, categoryId: '', envelopeId: '', historyEnvelopeId: '', historySearch: '', historyFrom: '', historyTo: '' };
 const filter = { ...noFilter };
 let photo = null;    // the background photo as text, in memory only while unlocked
 let photoUrl = null; // the same photo, as the page shows it
@@ -55,6 +55,7 @@ function commit(change, nextSession = null, nextPhoto = undefined) {
     if (!mine) throw new B.BudgetError('The app is locked.');
     const draft = structuredClone(state);
     const result = change(draft);
+    if (!B.balancesHold(state, draft)) throw new Error('The balances would not match the history, so nothing was saved.');
     const key = nextSession ?? mine;
     const records = { vault: await seal(JSON.stringify(draft), key) };
     if (nextPhoto !== undefined) records.photo = nextPhoto && await seal(nextPhoto, key);
@@ -212,12 +213,20 @@ function render() {
 }
 
 let toastTimer;
-function toast(message) {
+let undoing = null; // the change the Undo button in the message makes
+/** Shows a short message. With `undo`, a change to the budget, it stays longer and offers an Undo button. */
+function toast(message, undo = null) {
   const el = $('#toast');
-  el.textContent = message;
+  undoing = undo;
+  el.innerHTML = h`<span>${message}</span>${undo ? h`<button data-act="undo">Undo</button>` : ''}`;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  toastTimer = setTimeout(hideToast, undo ? 8000 : 3200);
+}
+function hideToast() {
+  undoing = null;
+  $('#toast').classList.remove('show');
+  $('#toast button')?.remove();
 }
 
 // ---------- Locking ----------
@@ -316,7 +325,7 @@ function lock(takenOver = false) {
   closeSheet();
   sheet.innerHTML = '';
   $('#toast').textContent = '';
-  $('#toast').classList.remove('show');
+  hideToast();
   if (level === 'none') showGate(G.elsewhere()); else showLock({ level });
 }
 
@@ -503,12 +512,24 @@ function ask(title, message, yes, danger = false) {
   });
 }
 
+/** Every envelope a change would touch, with its balance before and after. Tried on a copy, so mistakes show up here too. */
+function effects(change) {
+  const draft = structuredClone(state);
+  change(draft);
+  return draft.envelopes.map((e) => ({ name: e.name, after: e.balanceCents, before: state.envelopes.find((x) => x.id === e.id)?.balanceCents ?? 0 }))
+    .filter((e) => e.before !== e.after);
+}
+
+/** "Food goes to $10.00 and Savings goes to $5.00." */
+const goesTo = (change) => `${effects(change).map((e) => `${e.name} goes to ${formatMoney(e.after)}`).join(' and ') || 'No balance changes'}.`;
+
 /** Never let a balance drop below zero without saying so first. */
-async function okBelowZero(envelopeId, changeCents) {
-  const env = B.getEnvelope(state, envelopeId);
-  const after = env.balanceCents + changeCents;
-  if (changeCents >= 0 || after >= 0) return true;
-  return ask(`${env.name} will go below zero`, `It has ${formatMoney(env.balanceCents)} now and would end at ${formatMoney(after)}.`, 'Save anyway');
+async function okBelowZero(change) {
+  const [first, ...more] = effects(change).filter((e) => e.after < 0 && e.after < e.before);
+  if (!first) return true;
+  const says = (e) => `has ${formatMoney(e.before)} now and would end at ${formatMoney(e.after)}.`;
+  return ask(more.length ? 'Envelopes will go below zero' : `${first.name} will go below zero`,
+    [`${more.length ? first.name : 'It'} ${says(first)}`, ...more.map((e) => `${e.name} ${says(e)}`)].join(' '), 'Save anyway');
 }
 
 const amountFrom = (data, key = 'amount') => {
@@ -517,15 +538,23 @@ const amountFrom = (data, key = 'amount') => {
   return cents;
 };
 
-async function finish(change, message) {
-  await commit(change);
+/** Saves a change and says so. `undo` gets the change's result and returns the change that takes it back. */
+async function finish(change, message, undo = null) {
+  const before = state.history;
+  const result = await commit(change);
+  const same = JSON.stringify(before) === JSON.stringify(state?.history);
   closeSheet();
+  if (!state) return;
   render();
-  toast(message);
+  toast(message, undo && !same ? undo(result) : null);
 }
+const removeAdded = (entry) => (s) => B.voidEntry(s, entry.id);
+const takeBack = (id) => () => (s) => B.undoChange(s, id);
 
-/** Checks a change on a copy first, so mistakes show up before any below-zero question. */
+/** Checks a change on a copy first, so mistakes show up before anything is saved. */
 const tryOut = (change) => change(structuredClone(state));
+
+let quickAt = 0;
 
 // ---------- Taps ----------
 
@@ -538,9 +567,36 @@ const actions = {
     openSheet('Add purchase', V.purchaseSheet(state, today), async (data) => {
       const input = { envelopeId: data.get('envelopeId'), amountCents: amountFrom(data), note: data.get('note'), categoryId: data.get('categoryId'), date: data.get('date'), today };
       const change = (s) => B.addPurchase(s, input);
-      tryOut(change);
-      if (await okBelowZero(input.envelopeId, -input.amountCents)) await finish(change, 'Purchase saved');
+      if (await okBelowZero(change)) await finish(change, 'Purchase saved', removeAdded);
     });
+  },
+  async quick({ id }) {
+    if (Date.now() - quickAt < 700) return; // a double tap adds it once
+    quickAt = Date.now();
+    const { name, amountCents, envelopeId } = B.findQuickAdd(state, id);
+    const change = (s) => B.quickPurchase(s, id, today);
+    if (await okBelowZero(change)) await finish(change, `${name}: ${formatMoney(amountCents)} from ${B.getEnvelope(state, envelopeId).name}`, removeAdded);
+    quickAt = Date.now();
+  },
+  async undo() {
+    const change = undoing;
+    hideToast();
+    if (change && await okBelowZero(change)) await finish(change, 'Undone');
+  },
+  afford() {
+    openSheet('Can I afford this?', V.affordSheet(state), () => document.activeElement?.blur());
+  },
+  'choose-left'() {
+    openSheet('Left to spend', V.leftSheet(state), (data) => finish((s) => B.setCounted(s, data.getAll('counted')), 'Saved'));
+  },
+  search() {
+    go('history');
+    setTimeout(() => $('[data-filter=historySearch]')?.focus(), 50);
+  },
+  'clear-search'() {
+    Object.assign(filter, { historySearch: '', historyEnvelopeId: '', historyFrom: '', historyTo: '' });
+    limit = 50;
+    render();
   },
 
   move({ id, dir }) {
@@ -548,28 +604,37 @@ const actions = {
     openSheet(dir === 'in' ? `Add to ${env.name}` : `Take from ${env.name}`, V.moveSheet(env, dir, today), async (data) => {
       const input = { envelopeId: id, amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
       const change = (s) => (dir === 'in' ? B.deposit : B.withdraw)(s, input);
-      tryOut(change);
-      if (dir === 'in' || await okBelowZero(id, -input.amountCents)) await finish(change, dir === 'in' ? 'Money added' : 'Money taken out');
+      if (await okBelowZero(change)) await finish(change, dir === 'in' ? 'Money added' : 'Money taken out', removeAdded);
+    });
+  },
+  transfer({ id }) {
+    openSheet('Move money', V.transferSheet(state, id, today), async (data) => {
+      const input = { fromId: data.get('fromId'), toId: data.get('toId'), amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
+      const change = (s) => B.transfer(s, input);
+      if (await okBelowZero(change)) await finish(change, 'Money moved', removeAdded);
     });
   },
 
   entry({ id }) {
     const entry = state.history.find((x) => x.id === id);
-    openSheet(entry.voided ? 'Canceled entry' : 'Edit entry', V.entrySheet(state, entry, today), async (data) => {
+    openSheet(entry.voided ? 'Deleted entry' : 'Edit entry', V.entrySheet(state, entry, today), async (data) => {
       if (entry.voided) return;
-      const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), categoryId: data.get('categoryId'), envelopeId: data.get('envelopeId') ?? entry.envelopeId, today };
-      const change = (s) => B.editEntry(s, id, input);
-      const { amountCents } = tryOut(change);
-      const difference = input.envelopeId === entry.envelopeId ? amountCents - entry.amountCents : amountCents;
-      if (await okBelowZero(input.envelopeId, difference)) await finish(change, 'Entry updated');
+      const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
+      const change = B.isMove(entry)
+        ? (s) => B.editMove(s, id, { ...input, fromId: data.get('fromId'), toId: data.get('toId') })
+        : (s) => B.editEntry(s, id, { ...input, categoryId: data.get('categoryId'), envelopeId: data.get('envelopeId') ?? entry.envelopeId });
+      if (await okBelowZero(change)) await finish(change, 'Entry updated', takeBack(id));
     });
   },
 
   async void({ id }) {
-    const entry = state.history.find((x) => x.id === id);
-    const env = B.getEnvelope(state, entry.envelopeId);
-    const yes = await ask('Cancel this entry?', `${env.name} goes to ${formatMoney(env.balanceCents - entry.amountCents)}. The entry stays in history, marked canceled.`, 'Cancel entry', true);
-    if (yes) await finish((s) => B.voidEntry(s, id), 'Entry canceled');
+    const change = (s) => B.voidEntry(s, id);
+    const yes = await ask('Delete this?', `${goesTo(change)} It stays in history, marked deleted, and you can bring it back.`, 'Delete', true);
+    if (yes) await finish(change, 'Deleted', takeBack(id));
+  },
+  async 'bring-back'({ id }) {
+    const change = (s) => B.undoChange(s, id);
+    if (await okBelowZero(change)) await finish(change, 'It’s back', () => (s) => B.voidEntry(s, id));
   },
 
   // Payday
@@ -591,11 +656,23 @@ const actions = {
     toast('Payday saved');
   },
   async 'undo-payday'({ id }) {
-    const yes = await ask('Undo this paycheck?', 'Its money comes back out of every envelope. The entries stay in history, marked canceled.', 'Undo paycheck', true);
-    if (yes) await finish((s) => B.voidGroup(s, id), 'Paycheck undone');
+    const yes = await ask('Undo this paycheck?', 'Its money comes back out of every envelope. The entries stay in history, marked deleted.', 'Undo paycheck', true);
+    const ids = state.history.filter((x) => x.groupId === id && !x.voided).map((x) => x.id);
+    if (yes) await finish((s) => B.voidGroup(s, id), 'Paycheck undone', () => (s) => ids.forEach((x) => B.undoChange(s, x)));
   },
 
   // Settings
+  'edit-quick'({ id }) {
+    openSheet(id ? 'Edit quick-add button' : 'Add quick-add button', V.quickSheet(state, id ? B.findQuickAdd(state, id) : {}), async (data) => {
+      const fields = { name: data.get('name'), amountCents: amountFrom(data), envelopeId: data.get('envelopeId'), categoryId: data.get('categoryId'), note: data.get('note') };
+      await finish((s) => B.saveQuickAdd(s, id, fields), 'Button saved');
+    });
+  },
+  'reorder-quick': async ({ id, dir }) => { await commit((s) => B.moveQuickAdd(s, id, Number(dir))); render(); },
+  async 'delete-quick'({ id }) {
+    const yes = await ask(`Delete the ${B.findQuickAdd(state, id).name} button?`, 'Purchases you already added with it stay in your history.', 'Delete button', true);
+    if (yes) await finish((s) => B.deleteQuickAdd(s, id), 'Button deleted');
+  },
   'edit-envelope'({ id }) {
     const env = id ? B.getEnvelope(state, id) : { name: '', icon: ICONS[5], color: COLORS[5], targetCents: null, countsTowardSpendable: false, withdrawalNeeds: null, rule: null };
     openSheet(id ? `Edit ${env.name}` : 'Add envelope', V.envelopeSheet(state, env, COLORS, ICONS), async (data) => {
@@ -647,10 +724,9 @@ const actions = {
   leftover: openLeftover,
   'leftover-keep': () => finish((s) => B.settleLeftover(s, 0, today), 'Left where it is'),
   async 'undo-leftover'({ id }) {
-    const [a, b] = state.history.filter((x) => x.groupId === id).sort((x, y) => x.amountCents - y.amountCents);
-    const after = (x) => { const env = B.getEnvelope(state, x.envelopeId); return `${env.name} goes to ${formatMoney(env.balanceCents - x.amountCents)}`; };
-    const yes = await ask('Undo this move?', `${after(a)} and ${after(b)}. Both entries stay in history, marked canceled.`, 'Undo');
-    if (yes) await finish((s) => B.voidGroup(s, id), 'Leftover move undone');
+    const change = (s) => B.voidGroup(s, id);
+    const yes = await ask('Undo this move?', `${goesTo(change)} Both entries stay in history, marked deleted.`, 'Undo');
+    if (yes) await finish(change, 'Leftover move undone', takeBack(state.history.find((x) => x.groupId === id).id));
   },
   'edit-reset'() {
     openSheet('Amount to offer', V.resetSheet(state), async (data) => {
@@ -936,6 +1012,10 @@ document.addEventListener('input', (event) => {
   if (look && event.target.type !== 'checkbox') { // try it out while choosing; saved on "change"
     showLook({ ...state.settings.appearance, [look]: look === 'dim' ? Number(event.target.value) : event.target.value });
   }
+  if ('afford' in event.target.dataset) {
+    const { amount, envelopeId } = event.target.form.elements;
+    $('#afford-result').innerHTML = V.affordResult(state, envelopeId.value, parseMoney(amount.value));
+  }
   if ('leftover' in event.target.dataset) {
     const pending = B.pendingLeftover(state, today);
     if (!pending) return;
@@ -946,7 +1026,7 @@ document.addEventListener('input', (event) => {
   const { filter: key } = event.target.dataset;
   if (key) {
     filter[key] = event.target.value;
-    if (key === 'historyEnvelopeId') $('#history-results').innerHTML = V.historyResults(state, filter, today, limit);
+    if (key.startsWith('history')) $('#history-results').innerHTML = V.historyResults(state, filter, today, limit);
     else $('#spending-results').innerHTML = V.spendingResults(state, filter, today);
   }
 });
@@ -1077,7 +1157,7 @@ function openLeftover() {
     const cents = amountFrom(data);
     const change = (s) => B.settleLeftover(s, cents, today, data.get('toId'));
     tryOut(change);
-    await finish(change, cents ? 'Moved. You can undo it in Spending.' : 'Left where it is');
+    await finish(change, cents ? 'Leftover moved' : 'Left where it is', (groupId) => (s) => B.voidGroup(s, groupId));
   });
 }
 

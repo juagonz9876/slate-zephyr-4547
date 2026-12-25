@@ -13,6 +13,7 @@ const releases = readdirSync(dir).map((f) => JSON.parse(readFileSync(new URL(f, 
 /** Everything the person entered or chose. New settings may be added, but nothing old may change. */
 function sameBudget(now, old) {
   for (const list of ['history', 'envelopes', 'categories', 'scheduledPayouts', 'isSample']) assert.deepEqual(now[list], old[list], list);
+  assert.deepEqual(now.quickAdds, old.quickAdds ?? []);
   const { features, reset, ...rest } = old.settings;
   for (const [key, value] of Object.entries(rest)) assert.deepEqual(now.settings[key], value, key);
   for (const [key, value] of Object.entries(features)) assert.equal(now.settings.features[key], value, key);
@@ -33,6 +34,20 @@ for (const { version, state, backup, passcode } of releases) {
     assert.equal(next.schemaVersion, B.SCHEMA_VERSION);
     assert.deepEqual(B.openSaved(JSON.stringify(next)), next); // opening again changes nothing
     if (state.schemaVersion < 5) assert.equal(next.settings.lockAfter, 'old'); // the lock works as it did
+  });
+  test(`updates: every entry from ${version} can be deleted and brought back`, () => {
+    const s = B.openSaved(JSON.stringify(state));
+    const balances = () => s.envelopes.map((e) => e.balanceCents);
+    const before = balances();
+    for (const h of s.history) {
+      if (B.getEnvelope(s, h.envelopeId).archived) continue;
+      const was = [h.voided, h.amountCents, h.date, h.note, h.envelopeId];
+      if (h.voided) { B.undoChange(s, h.id); assert.ok(h.amountCents); B.voidEntry(s, h.id); }
+      else { B.voidEntry(s, h.id); assert.equal(h.amountCents, 0); B.undoChange(s, h.id); }
+      assert.deepEqual([h.voided, h.amountCents, h.date, h.note, h.envelopeId], was);
+      assert.deepEqual(balances(), before);
+    }
+    B.checkState(s);
   });
   test(`updates: a backup file made in ${version} opens`, async () => {
     const { text } = await openWithPasscode(readBox(JSON.stringify(backup)), passcode);

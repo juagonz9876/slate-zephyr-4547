@@ -27,6 +27,8 @@ if (B.setReset) {
 B.setLeftoverTo?.(s, 'env-savings', '2026-12-10');
 B.setLook?.(s, { theme: 'ocean', mode: 'light', accent: '#345678', dim: 45 });
 if (B.pendingLeftover?.(s, '2027-01-08')?.leftoverCents) B.settleLeftover(s, 500, '2027-01-08');
+B.transfer?.(s, { fromId: 'env-savings', toId: 'env-spending', amountCents: 700, date: DAY, note: 'Moved over', today: DAY });
+B.saveQuickAdd?.(s, null, { name: 'Coffee', amountCents: 450, envelopeId: 'env-spending', categoryId: 'cat-food', note: '' });
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);
 B.checkState(s);

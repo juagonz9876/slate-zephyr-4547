@@ -111,7 +111,16 @@ button.row:active { background: var(--raised); }
 /* Home */
 .hero { padding: 4px 0 18px; }
 .hero .big { display: block; font-size: clamp(46px, 15vw, 68px); font-weight: 750; letter-spacing: -.04em; line-height: 1.1; }
-.hero .total { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; margin-bottom: 6px; border-top: 1px solid var(--line); }
+.hero h1.lead { font-size: 18px; letter-spacing: 0; margin: 0; }
+.hero .link { display: block; }
+.parts { list-style: none; padding: 0; margin: 10px 0 4px; }
+.parts li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.parts li > :first-child { overflow-wrap: anywhere; min-width: 0; }
+.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.quick .btn { padding: 8px 10px; line-height: 1.25; }
+.quick .btn span { display: block; overflow-wrap: anywhere; }
+.quick .btn .num { font-size: 15px; }
+.found { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .envelopes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .envelope {
   position: relative; overflow: hidden; min-height: 148px; padding: 50px 14px 14px; border-radius: var(--radius); text-align: left;
@@ -171,6 +180,8 @@ dialog h2 { margin: 0; }
   background: var(--paper); color: var(--ink); opacity: 0; transform: translateY(12px); pointer-events: none;
 }
 #toast.show { opacity: 1; transform: none; }
+#toast:has(button) { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 8px 6px 18px; text-align: left; }
+#toast.show button { pointer-events: auto; flex: none; min-height: 44px; min-width: 64px; padding: 8px 14px; border-radius: 10px; font-weight: 700; text-decoration: underline; }
 @media (prefers-reduced-motion: no-preference) {
   #toast { transition: opacity .2s, transform .2s; }
   dialog[open] { animation: rise .22s ease-out; }
@@ -233,6 +244,7 @@ input[type=range] { padding: 0 !important; border: 0 !important; background: non
 .backed main > .link { display: block; margin-bottom: 10px; }
 .backed main > .hero { padding: 16px; margin-bottom: 16px; border-radius: var(--radius); background: var(--card); }
 .backed main > .center { margin-left: auto; margin-right: auto; }
+.backed main > div > .found { padding: 4px 14px; border-radius: 14px; background: var(--card); }
 .backed main > div > :is(h2, p) { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
 .backed main > .card > :is(h2, p) { width: auto; padding: 0; background: none; }
 .backed main > form > :is(h1, h2, h3, p, .field, .check, .stack, fieldset) { padding: 12px 14px; border-radius: 14px; background: var(--card); }

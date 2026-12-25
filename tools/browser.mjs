@@ -41,6 +41,7 @@ export async function openBrowser(url) {
     if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) errors.push(m.params.args.map((a) => a.description ?? a.value).join(' '));
   };
+  ws.onclose = () => { for (const [, no] of waiting.values()) no(new Error('Chrome closed too early')); waiting.clear(); };
   const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params })); });
   await Promise.all(['Runtime.enable', 'Page.enable'].map((m) => send(m)));
   await send('Emulation.setDeviceMetricsOverride', { width: 440, height: 956, deviceScaleFactor: 1, mobile: true });

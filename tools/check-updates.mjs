@@ -34,7 +34,7 @@ async function check({ version, commit, state, backup, passcode }, port) {
     const hasPhotos = state.settings.appearance !== undefined;
     const readAll = `const V=await import('/js/vault.js');const all=async()=>{const {text,session}=await V.openWithPasscode(await get('vault'),'${passcode}');const p=await get('photo');return {state:JSON.parse(text),photo:p?await V.openWithKey(p,session):null}};`;
     const unlock = `await until(()=>q('[data-unlock]')&&!q('[data-unlock]').disabled);q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>q('#tabs button'));await w(300);if(q('#sheet').open)q('#sheet [data-act=close]').click();await w(100);`;
-    const buy = (note) => `await go('home');q('[data-act=purchase]').click();await until(()=>q('#sheet [name=amount]'));fill('#sheet',{amount:'0.01',note:'${note}'});q('#sheet form').requestSubmit();await until(()=>/below zero/.test(q('#sheet-title').textContent)||q('#toast').textContent==='Purchase saved');if(q('#sheet').open)q('#sheet form').requestSubmit();await until(()=>q('#toast').textContent==='Purchase saved');`;
+    const buy = (note) => `await go('home');q('[data-act=purchase]').click();await until(()=>q('#sheet [name=amount]'));fill('#sheet',{amount:'0.01',note:'${note}'});q('#sheet form').requestSubmit();await until(()=>/below zero/.test(q('#sheet-title').textContent)||/^Purchase saved/.test(q('#toast').textContent));if(q('#sheet').open)q('#sheet form').requestSubmit();await until(()=>/^Purchase saved/.test(q('#toast').textContent));`;
 
     await load();
     // The old version's own code writes the data, with a made-up picture where it can have one.
@@ -70,7 +70,7 @@ async function check({ version, commit, state, backup, passcode }, port) {
     const added = after.state.history.at(-1);
     ok('all earlier history is untouched', same(after.state.history.slice(0, -1), before.state.history) && added.note === 'Bought after the update');
     ok('envelopes, payouts and categories are untouched', same(after.state.envelopes.map((e) => ({ ...e, balanceCents: e.balanceCents - (e.id === added.envelopeId ? added.amountCents : 0) })), before.state.envelopes)
-      && same([after.state.scheduledPayouts, after.state.categories], [before.state.scheduledPayouts, before.state.categories]));
+      && same([after.state.scheduledPayouts, after.state.categories, after.state.quickAdds], [before.state.scheduledPayouts, before.state.categories, before.state.quickAdds ?? []]));
     const lost = Object.entries(before.state.settings).filter(([k, v]) => !['reset', 'features'].includes(k) && !same(after.state.settings[k], v)).map(([k]) => k);
     for (const group of ['reset', 'features']) for (const [k, v] of Object.entries(before.state.settings[group] ?? {})) if (!same(after.state.settings[group][k], v)) lost.push(`${group}.${k}`);
     ok('every setting is kept', lost.length === 0 || lost);

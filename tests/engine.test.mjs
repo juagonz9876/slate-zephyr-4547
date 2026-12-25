@@ -244,7 +244,7 @@ test('envelopes: custom ones work, and unsafe setups are refused', () => {
   const trip = B.saveEnvelope(s, null, { ...base, rule: { type: 'fixed', amountCents: 1000, capAtTarget: false, overflowToId: null } });
   pay(s, 50000);
   assert.equal(trip.balanceCents, 1000);
-  assert.equal(B.spendableTotal(s), 1000 + 40000);
+  assert.equal(B.leftToSpend(s).cents, 1000 + 40000);
   assert.throws(() => B.saveEnvelope(s, null, { ...base, rule: { type: 'remainder' } }), /already gets/);
   assert.throws(() => B.archiveEnvelope(s, trip.id), /\$0\.00/);
   B.withdraw(s, { envelopeId: trip.id, amountCents: 1000, date: DAY, today: DAY });
@@ -255,14 +255,13 @@ test('envelopes: custom ones work, and unsafe setups are refused', () => {
   assert.equal(s.envelopes[0].id, 'env-savings');
 });
 
-test('spending list: search, week, category and totals', () => {
+test('spending list: week, category and totals', () => {
   const s = fresh();
   const buy = (amountCents, date, note, categoryId) => B.addPurchase(s, { amountCents, date, note, categoryId, today: DAY });
   buy(500, '2026-12-17', 'Protein bar at gym', 'cat-food');
   buy(700, '2026-12-18', 'Snacks', 'cat-food');
   buy(3100, '2026-12-18', 'Gas', 'cat-gas');
   const period = weekOf(DAY, 5);
-  assert.equal(B.findPurchases(s, { search: 'PROTEIN' }).length, 1);
   assert.equal(B.findPurchases(s, { period }).length, 2);
   assert.equal(B.findPurchases(s, { period, categoryId: 'cat-gas' }).length, 1);
   const sum = B.summarize(s, B.findPurchases(s, { period }));
@@ -443,7 +442,7 @@ test('weekly reset: undo puts both sides back and keeps the record', () => {
     const s = resetBudget();
     const group = B.settleLeftover(s, 5000, '2026-12-25');
     const side = s.history.at(-1);
-    assert.throws(() => B.editEntry(s, side.id, { amountCents: 1, date: DAY, note: 'x', today: '2026-12-25' }), /Undo it/);
+    assert.throws(() => B.editEntry(s, side.id, { amountCents: 1, date: DAY, note: 'x', today: '2026-12-25' }), /change together/);
     undo(s, group);
     assert.deepEqual(s.envelopes.map((e) => e.balanceCents), [5000, 0]);
     assert.ok(s.history.filter((x) => x.groupId === group).every((x) => x.voided));

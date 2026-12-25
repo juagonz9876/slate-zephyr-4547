@@ -5,7 +5,7 @@ import { MAX_CENTS } from './money.js';
 import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, periodOf, previousMonth } from './dates.js';
 import { MAX_DIM, MODES, defaultLook } from './theme.js';
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -24,8 +24,6 @@ const isCents = (n) => Number.isSafeInteger(n) && Math.abs(n) <= MAX_CENTS;
 export const getEnvelope = (state, id) =>
   state.envelopes.find((e) => e.id === id) ?? fail('That envelope no longer exists.');
 export const activeEnvelopes = (state) => state.envelopes.filter((e) => !e.archived);
-export const spendableTotal = (state) =>
-  activeEnvelopes(state).filter((e) => e.countsTowardSpendable).reduce((sum, e) => sum + e.balanceCents, 0);
 
 /** Newest first. Entries on the same date keep the order they were made in. */
 export function sortedHistory(state, filter = () => true) {
@@ -69,10 +67,7 @@ export function deposit(state, { envelopeId, amountCents, date, note = '', today
 export function withdraw(state, { envelopeId, amountCents, date, note = '', today }) {
   needPositive(amountCents);
   notFuture(date, today);
-  const envelope = getEnvelope(state, envelopeId);
-  if (envelope.withdrawalNeeds && !note.trim()) {
-    fail(`Taking money out of ${envelope.name} needs a ${envelope.withdrawalNeeds}.`);
-  }
+  needReason(state, envelopeId, note);
   return addEntry(state, { envelopeId, amountCents: -amountCents, date, type: 'withdrawal', note, source: 'manual' });
 }
 
@@ -99,62 +94,200 @@ export function addPurchase(state, { envelopeId = defaultPurchaseEnvelope(state)
   });
 }
 
-/** Changes an entry, fixes the balances to match, and remembers what it said before. Only purchases can change envelope. */
-export function editEntry(state, entryId, { amountCents, date, note, categoryId, envelopeId, today }) {
-  const entry = state.history.find((h) => h.id === entryId) ?? fail('That entry no longer exists.');
-  if (entry.voided) fail('A canceled entry can’t be edited.');
-  if (entry.type === 'leftover') fail('A weekly leftover can’t be edited. Undo it instead.');
+/** Moves money between two envelopes: one entry out, one in, sharing a groupId. */
+export function transfer(state, { fromId, toId, amountCents, date, note = '', today }) {
   needPositive(amountCents);
   notFuture(date, today);
-  const needsNote = entry.type === 'purchase'
-    || (entry.type === 'withdrawal' && getEnvelope(state, entry.envelopeId).withdrawalNeeds);
-  if (needsNote && !note.trim()) fail('This entry needs a note.');
-  if (entry.type === 'purchase' && !state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
-  const signed = entry.amountCents < 0 ? -amountCents : amountCents;
-  const next = { amountCents: signed, date, note: note.trim() };
-  if (entry.type === 'purchase') {
-    next.categoryId = categoryId;
+  checkMove(state, fromId, toId);
+  needReason(state, fromId, note);
+  const groupId = newId('move');
+  const half = (envelopeId, cents) => addEntry(state, { envelopeId, amountCents: cents, date, type: 'transfer', note, source: 'manual', groupId });
+  half(toId, amountCents);
+  return half(fromId, -amountCents);
+}
+
+function checkMove(state, fromId, toId) {
+  const open = (id) => activeEnvelopes(state).some((e) => e.id === id);
+  if (!open(fromId) || !open(toId)) fail('Choose both envelopes.');
+  if (fromId === toId) fail('Choose two different envelopes.');
+}
+
+function needReason(state, envelopeId, note) {
+  const { name, withdrawalNeeds } = getEnvelope(state, envelopeId);
+  if (withdrawalNeeds && !note.trim()) fail(`Taking money out of ${name} needs a ${withdrawalNeeds}.`);
+}
+
+// ---------- Changing, deleting and bringing back entries ----------
+// Every change keeps what the entry said before in `edits`. Deleting keeps the entry in history at $0.00.
+
+const findEntry = (state, id) => state.history.find((h) => h.id === id) ?? fail('That entry no longer exists.');
+
+/** Transfers and leftover moves have two halves that always change together. */
+export const isMove = (entry) => entry.type === 'transfer' || entry.type === 'leftover';
+const partsOf = (state, entry) => (isMove(entry) ? state.history.filter((h) => h.type === entry.type && h.groupId === entry.groupId) : [entry]);
+
+/** The envelopes and amount of a move, also when it is deleted. */
+export function readMove(state, entry) {
+  const cents = (h) => (h.voided ? h.edits?.at(-1)?.amountCents ?? 0 : h.amountCents);
+  const [out, into] = partsOf(state, entry).sort((a, b) => cents(a) - cents(b));
+  if (!into || cents(out) >= 0 || cents(out) + cents(into) !== 0) fail('That move is incomplete, so it can’t be changed.');
+  return { out, into, amountCents: cents(into) };
+}
+
+/** Changes one entry and the balances with it. Nothing happens if nothing is different. */
+function change(state, entry, next, at) {
+  if (Object.keys(next).every((k) => entry[k] === next[k])) return;
+  const before = getEnvelope(state, entry.envelopeId);
+  const after = getEnvelope(state, next.envelopeId ?? entry.envelopeId);
+  const moves = before !== after || next.amountCents !== entry.amountCents;
+  const hidden = moves && [before, after].find((e) => e.archived);
+  if (hidden) fail(`Bring ${hidden.name} back in Settings first, so its money stays in view.`);
+  const { amountCents, date, note, categoryId, envelopeId, voided } = entry;
+  entry.edits = [...(entry.edits ?? []), { at, amountCents, date, note, categoryId, envelopeId, ...(voided ? { voided } : {}) }];
+  before.balanceCents -= amountCents;
+  Object.assign(entry, next, { edited: true });
+  after.balanceCents += next.amountCents;
+}
+
+/** Purchases, deposits and withdrawals can move to another envelope. Paychecks and payouts stay in theirs. */
+export const canChangeEnvelope = (entry) => ['purchase', 'deposit', 'withdrawal'].includes(entry.type);
+
+export function editEntry(state, entryId, { amountCents, date, note, categoryId, envelopeId, today }) {
+  const entry = findEntry(state, entryId);
+  if (entry.voided) fail('A deleted entry can’t be edited. Bring it back first.');
+  if (isMove(entry)) fail('Both halves of a move change together.');
+  needPositive(amountCents);
+  notFuture(date, today);
+  const next = { amountCents: entry.amountCents < 0 ? -amountCents : amountCents, date, note: note.trim() };
+  if (canChangeEnvelope(entry)) {
     next.envelopeId = envelopeId ?? entry.envelopeId;
-    if (next.envelopeId !== entry.envelopeId) {
-      needActive(state, next.envelopeId);
-      const from = getEnvelope(state, entry.envelopeId);
-      if (from.archived) fail(`Bring ${from.name} back in Settings before moving this purchase, so its money stays in view.`);
-    }
+    if (next.envelopeId !== entry.envelopeId) needActive(state, next.envelopeId);
   }
-  if (Object.keys(next).every((k) => entry[k] === next[k])) return entry;
-  rememberBefore(entry);
-  getEnvelope(state, entry.envelopeId).balanceCents -= entry.amountCents;
-  Object.assign(entry, next);
-  getEnvelope(state, entry.envelopeId).balanceCents += signed;
+  if (entry.type === 'purchase') {
+    if (!note.trim()) fail('This entry needs a note.');
+    if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
+    next.categoryId = categoryId;
+  }
+  if (entry.type === 'withdrawal') needReason(state, next.envelopeId, note);
+  change(state, entry, next, new Date().toISOString());
   return entry;
 }
 
-/** Cancels an entry. It stays in history at $0.00 so the record is honest. */
+/** Changes both halves of a transfer or leftover move. A leftover keeps its date, because it belongs to that period. */
+export function editMove(state, entryId, { amountCents, date, note, fromId, toId, today }) {
+  const entry = findEntry(state, entryId);
+  if (entry.voided) fail('A deleted move can’t be edited. Bring it back first.');
+  const { out, into } = readMove(state, entry);
+  needPositive(amountCents);
+  if (fromId !== out.envelopeId || toId !== into.envelopeId) checkMove(state, fromId, toId);
+  const same = entry.type === 'leftover' ? { date: entry.date, note: entry.note } : { date, note: note.trim() };
+  notFuture(same.date, today);
+  if (entry.type === 'transfer') needReason(state, fromId, note);
+  const at = new Date().toISOString();
+  change(state, out, { ...same, amountCents: -amountCents, envelopeId: fromId }, at);
+  change(state, into, { ...same, amountCents, envelopeId: toId }, at);
+  return entry;
+}
+
+/** Deletes an entry. It stays in history at $0.00, so the record is honest and it can be brought back. */
 export function voidEntry(state, entryId) {
-  const entry = state.history.find((h) => h.id === entryId) ?? fail('That entry no longer exists.');
-  if (entry.voided) return entry;
-  if (entry.type === 'leftover') { // money moved between two envelopes, so both sides go together
-    const other = state.history.find((h) => h.groupId === entry.groupId && h !== entry && !h.voided);
-    if (other) cancelOne(state, other);
-  }
-  return cancelOne(state, entry);
+  const entry = findEntry(state, entryId);
+  const at = new Date().toISOString();
+  if (!entry.voided) partsOf(state, entry).filter((h) => !h.voided).forEach((h) => change(state, h, { amountCents: 0, voided: true }, at));
+  return entry;
 }
 
-function cancelOne(state, entry) {
-  rememberBefore(entry);
-  getEnvelope(state, entry.envelopeId).balanceCents -= entry.amountCents;
-  return Object.assign(entry, { amountCents: 0, voided: true });
-}
-
-/** Cancels entries that belong together: one paycheck, or both sides of a weekly leftover. */
+/** Deletes entries that belong together: one paycheck, or both halves of a move. */
 export function voidGroup(state, groupId) {
   state.history.filter((h) => h.groupId === groupId).forEach((h) => voidEntry(state, h.id));
 }
 
-function rememberBefore(entry) {
-  const { amountCents, date, note, categoryId, envelopeId } = entry;
-  entry.edits = [...(entry.edits ?? []), { at: new Date().toISOString(), amountCents, date, note, categoryId, envelopeId }];
-  entry.edited = true;
+/** Takes back the last change to an entry: a deleted one comes back, an edited one returns to what it said before. */
+export function undoChange(state, entryId) {
+  const entry = findEntry(state, entryId);
+  const parts = partsOf(state, entry);
+  const latest = parts.map((h) => h.edits?.at(-1)?.at ?? '').sort().at(-1);
+  const changed = parts.filter((h) => (entry.voided ? h.voided : h.edits?.at(-1)?.at === latest));
+  const at = new Date().toISOString();
+  for (const h of changed) {
+    const was = h.edits?.at(-1);
+    if (!was || !isCents(was.amountCents) || !isDate(was.date)) fail('There is no earlier version to go back to.');
+    change(state, h, {
+      amountCents: was.amountCents, date: was.date, note: was.note, envelopeId: was.envelopeId ?? h.envelopeId, voided: was.voided,
+      ...(was.categoryId ? { categoryId: was.categoryId } : {}),
+    }, at);
+    if (!h.voided) delete h.voided;
+  }
+  return entry;
+}
+
+/** True when every envelope still equals the sum of its history. Checked before every save. */
+export function balancesHold(before, after) {
+  const gaps = (state) => {
+    const found = new Map(state.envelopes.map((e) => [e.id, e.balanceCents]));
+    for (const h of state.history) found.set(h.envelopeId, found.get(h.envelopeId) - h.amountCents);
+    return found;
+  };
+  const old = gaps(before);
+  return [...gaps(after)].every(([id, gap]) => gap === 0 || gap === old.get(id));
+}
+
+// ---------- Quick-add buttons ----------
+
+/** Adds a one-tap purchase (no id) or changes one. */
+export function saveQuickAdd(state, id, { name, amountCents, envelopeId, categoryId, note = '' }) {
+  if (!name.trim()) fail('Give the button a name.');
+  needPositive(amountCents);
+  needActive(state, envelopeId);
+  if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
+  const item = id ? findQuickAdd(state, id) : { id: newId('quick') };
+  Object.assign(item, { name: name.trim(), amountCents, envelopeId, categoryId, note: note.trim() });
+  if (!id) state.quickAdds.push(item);
+  return item;
+}
+
+export const findQuickAdd = (state, id) => state.quickAdds.find((q) => q.id === id) ?? fail('That button no longer exists.');
+/** Buttons whose envelope is archived wait in Settings until another one is chosen. */
+export const readyQuickAdds = (state) => state.quickAdds.filter((q) => !getEnvelope(state, q.envelopeId).archived);
+
+export function deleteQuickAdd(state, id) {
+  state.quickAdds = state.quickAdds.filter((q) => q.id !== id);
+}
+
+export function moveQuickAdd(state, id, direction) {
+  const list = state.quickAdds;
+  const from = list.findIndex((q) => q.id === id);
+  const to = from + direction;
+  if (from >= 0 && list[to]) [list[from], list[to]] = [list[to], list[from]];
+}
+
+export function quickPurchase(state, id, today) {
+  const { name, note, amountCents, envelopeId, categoryId } = findQuickAdd(state, id);
+  return addPurchase(state, { envelopeId, amountCents, categoryId, note: note || name, date: today, today });
+}
+
+// ---------- Left to spend, and "Can I afford this?" ----------
+
+/** What the envelopes chosen for "Left to spend" hold. With none chosen, it uses the main spending envelope. */
+export function leftToSpend(state) {
+  const active = activeEnvelopes(state);
+  const main = state.settings.spendingEnvelopeId;
+  const chosen = active.filter((e) => e.countsTowardSpendable);
+  const envelopes = chosen.length ? chosen : active.filter((e) => e.id === main);
+  return { envelopes, cents: envelopes.reduce((sum, e) => sum + e.balanceCents, 0) };
+}
+
+export function setCounted(state, ids) {
+  if (!ids.length) fail('Choose at least one envelope.');
+  activeEnvelopes(state).forEach((e) => { e.countsTowardSpendable = ids.includes(e.id); });
+}
+
+/** Only looks; never changes anything. `others` have enough, starting with the ones meant for spending. */
+export function canAfford(state, envelopeId, cents) {
+  const afterCents = getEnvelope(state, envelopeId).balanceCents - cents;
+  const others = activeEnvelopes(state).filter((e) => e.id !== envelopeId && e.balanceCents >= cents)
+    .sort((a, b) => b.countsTowardSpendable - a.countsTowardSpendable || b.balanceCents - a.balanceCents);
+  return { afterCents, enough: afterCents >= 0, others };
 }
 
 // ---------- Payday ----------
@@ -435,10 +568,8 @@ export function setPaySchedule(state, schedule, today) {
 
 // ---------- Spending summary ----------
 
-export function findPurchases(state, { search = '', period = null, categoryId = '', envelopeId = '' } = {}) {
-  const needle = search.trim().toLowerCase();
+export function findPurchases(state, { period = null, categoryId = '', envelopeId = '' } = {}) {
   return sortedHistory(state, (h) => h.type === 'purchase'
-    && (!needle || h.note.toLowerCase().includes(needle))
     && (!period || (h.date >= period.start && h.date <= period.end))
     && (!envelopeId || h.envelopeId === envelopeId)
     && (!categoryId || h.categoryId === categoryId));
@@ -613,6 +744,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 2) s = from2to3(s);
   if (s?.schemaVersion === 3) s = from3to4(s);
   if (s?.schemaVersion === 4) s = from4to5(s);
+  if (s?.schemaVersion === 5) s = { ...s, schemaVersion: 6, quickAdds: [] }; // version 6 added quick-add buttons and transfers
   return s;
 }
 
@@ -670,7 +802,7 @@ export function checkState(s) {
   const id = (v) => str(v) && /^[\w-]{1,80}$/.test(v);
   ok(s.schemaVersion === SCHEMA_VERSION, 'version');
   ok(typeof s.isSample === 'boolean', 'sample flag');
-  for (const list of ['envelopes', 'history', 'categories', 'scheduledPayouts']) ok(Array.isArray(s[list]), list);
+  for (const list of ['envelopes', 'history', 'categories', 'scheduledPayouts', 'quickAdds']) ok(Array.isArray(s[list]), list);
   const envIds = new Set();
   for (const e of s.envelopes) {
     ok(id(e.id) && !envIds.has(e.id), 'envelope id');
@@ -687,6 +819,9 @@ export function checkState(s) {
   for (const c of s.categories) {
     ok(id(c.id) && str(c.name) && COLOR.test(c.color), 'category');
     catIds.add(c.id);
+  }
+  for (const q of s.quickAdds) {
+    ok(id(q.id) && str(q.name) && str(q.note) && isCents(q.amountCents) && q.amountCents > 0 && envIds.has(q.envelopeId) && catIds.has(q.categoryId), 'quick-add button');
   }
   const sums = {};
   const entryIds = new Set();

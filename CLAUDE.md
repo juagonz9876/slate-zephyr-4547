@@ -35,6 +35,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | File | Job |
 |---|---|
 | `js/engine.js` | Every money rule. No screen or storage code. |
+| `js/search.js` | The one search used by History and Spending, and the names of entry types |
 | `js/money.js`, `js/dates.js` | Cents and calendar-date helpers |
 | `js/seed.js` | Suggested envelopes, presets and `newBudget()`, all at $0.00 |
 | `js/vault.js`, `js/words.js` | Passcode rules, encryption, wrong-passcode delays, staying unlocked, passphrase words |
@@ -47,7 +48,12 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/app.js` | Taps, forms, locking, saving, payout catch-up on open |
 | `sw.js`, `manifest.json` | Offline use and install |
 
-- Balances change only through `addEntry`, `editEntry` and `voidEntry`, so each balance equals the sum of its history.
+- Balances change only in `addEntry()` and `change()`, so each balance equals the sum of its history. `commit()` refuses to save if not.
+- `editEntry`, `editMove`, `voidEntry` (delete) and `undoChange` all use `change()`, which records the earlier version in `edits`.
+  Transfers and leftover moves are two entries with one `groupId` that always change together. Amounts in archived envelopes can't change.
+- In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
+- Quick-add buttons are in `state.quickAdds`. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
+  the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
 - Every change goes through `commit()` in `app.js`: change a copy, encrypt and save it, then show it.
 - Data on disk and in backups is always encrypted (AES-256-GCM, PBKDF2-SHA-256 key from the passcode). The passcode is never stored.
 - Lock levels (`level` in the saved box): `strong` (any characters), `short` (4 to 6 digits, longer waits) and `none` (the key is
@@ -62,8 +68,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - Setup is one form: tick suggested envelopes or add your own, then turn on extras. At least one envelope is needed, but
   no particular one. The presets (empty, simple, full) only fill in the form. `syncSetup()` keeps its menus matched to the ticks.
 - Each purchase has an envelope. `defaultPurchaseEnvelope()` picks the last one used, then the main one, then the first.
-- `settings.spendingEnvelopeId` is the main spending envelope: shown first on Home, and where leftovers come from. It can be
-  null, and every screen must cope with that.
+- `settings.spendingEnvelopeId` is the main spending envelope, where leftovers come from. It can be null, and every screen must cope with that.
 - Features: `payday`, `payouts`, `weekly` and `reset` are flags in `settings.features`. `cushion` is on while an envelope marked
   `cushion` is active. Check them with `hasFeature()` and change them with `setFeature()`. Off keeps the settings for later.
 - Pay schedules (weekly, biweekly, semimonthly, monthly) are in `js/dates.js`. A paycheck can be entered on
@@ -73,14 +78,14 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   app was closed, but never charge for time before they were added, changed or switched on.
 - In forms, `data-when="field:value|value"` shows a part only while that field has one of those values.
 - Leftover money (the `reset` feature): `pendingLeftover()` finds a finished period and `settleLeftover()` answers it. Nothing
-  moves without a yes. `settings.reset.to` is an envelope id, `ask` or `leave`. Money that arrived after the period ended is not leftover. Both sides of a move share a `groupId` and are canceled together.
+  moves without a yes. `settings.reset.to` is an envelope id, `ask` or `leave`. Money that arrived after the period ended is not leftover. Both sides of a move share a `groupId`.
 - Appearance: `settings.appearance` holds the choices and `lookColors()` turns them into CSS variables. The defaults in
   `styles.css` are the default look and the lock screen, and a test keeps them equal. Text never sits on a photo or a clashing
   color: the `backed` class puts solid panels behind it. New screens must follow this.
 - Photos: redrawn on a canvas to drop location data, at most 1600 px and 600 KB, stored encrypted in their own record. The
   original is never stored. A photo goes into a backup only if the person ticks it. Never put photos in this repo or its tests.
 - Envelopes are all the same type. Never write code that checks for a specific envelope's name or id. Differences are fields: `rule` (`fixed`, `ask`, `remainder` or null), `targetCents`, `withdrawalNeeds`, and so on.
-- History is never deleted, except by Reset or Restore. Edits keep the old values; canceled entries stay at $0.00.
+- History is never deleted, except by Reset or Restore. Edits keep the old values; deleted entries stay at $0.00 and can be brought back.
 - Saved data is opened only through `openSaved()`, which updates a copy, checks it, and throws `UpdateError` if anything is off.
 
 ## Decisions made in Stage 1

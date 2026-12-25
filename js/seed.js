@@ -74,6 +74,7 @@ export function newBudget(today, {
       { id: 'cat-fun', name: 'Fun', color: COLORS[6] },
       { id: 'cat-other', name: 'Other', color: COLORS[8] },
     ].map((c) => ({ ...c, archived: false })),
+    quickAdds: [],
     history: [],
     settings: {
       spendingEnvelopeId: ids.spending ?? null,
