@@ -1,0 +1,12 @@
+# Personal data must never be committed
+budget-backup*.json
+*.backup.json
+
+# Local clutter
+node_modules/
+.env*
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.claude/settings.local.json
