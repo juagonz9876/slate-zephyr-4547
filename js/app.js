@@ -5,12 +5,14 @@ import * as V from './views.js';
 import * as G from './gate.js';
 import { h } from './html.js';
 import { formatMoney, parseMoney } from './money.js';
-import { showDate, todayISO, weekOf, weekday } from './dates.js';
-import { read, write } from './store.js';
+import { showDate, todayISO, weekday } from './dates.js';
+import { read, write, writeAll } from './store.js';
+import { defaultLook, lookColors } from './theme.js';
+import { isPhotoText, photoBlob, shrinkPhoto } from './photo.js';
 import { COLORS, ICONS, PRESETS, SUGGESTED, newBudget } from './seed.js';
 import { createKey, openWithKey, openWithPasscode, readBox, seal, waitMs } from './vault.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const IDLE_MS = 2 * 60 * 1000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -25,7 +27,12 @@ let today = todayISO();
 let busy = Promise.resolve();
 let payForm = newPayForm();
 let limit = 50;
-const filter = { search: '', week: null, categoryId: '' };
+const noFilter = { search: '', period: null, categoryId: '', envelopeId: '', historyEnvelopeId: '' };
+const filter = { ...noFilter };
+let photo = null;    // the background photo as text, in memory only while unlocked
+let photoUrl = null; // the same photo, as the page shows it
+let photoLoad = Promise.resolve();
+const deviceLight = matchMedia('(prefers-color-scheme: light)');
 
 function newPayForm() {
   return { step: 'amount', payText: '', payCents: 0, date: todayISO(), askText: {}, askCents: {}, shortIds: [], duplicate: false };
@@ -33,17 +40,25 @@ function newPayForm() {
 
 // ---------- Saving ----------
 
-/** Runs a change on a copy, encrypts and saves the copy, and only then shows it. A failed save changes nothing. */
-function commit(change, nextSession = null) {
+/**
+ * Runs a change on a copy, encrypts and saves the copy, and only then shows it. A failed save changes nothing.
+ * nextPhoto: undefined leaves the saved photo alone, null deletes it, text replaces it.
+ */
+function commit(change, nextSession = null, nextPhoto = undefined) {
   const run = busy.then(async () => {
     const mine = session;
     if (!mine) throw new B.BudgetError('The app is locked.');
     const draft = structuredClone(state);
     const result = change(draft);
-    await write('vault', await seal(JSON.stringify(draft), nextSession ?? mine));
+    const key = nextSession ?? mine;
+    const records = { vault: await seal(JSON.stringify(draft), key) };
+    if (nextPhoto !== undefined) records.photo = nextPhoto && await seal(nextPhoto, key);
+    await writeAll(records);
     if (session === mine) { // still unlocked
       state = draft;
-      session = nextSession ?? mine;
+      session = key;
+      if (nextPhoto !== undefined) photo = nextPhoto;
+      showLook();
     }
     return result;
   });
@@ -57,6 +72,45 @@ function explain(error) {
   return 'That could not be saved. Check that the phone has free storage, then try again.';
 }
 
+// ---------- Appearance ----------
+
+/** Colors the page. With no budget open it goes back to the plain look, which is what the stylesheet has. */
+function showLook(look = state?.settings.appearance) {
+  const root = document.documentElement;
+  const backdrop = $('#backdrop');
+  const shown = look && !gate ? look : null;
+  const { vars, mode, backed, top } = lookColors(shown ?? defaultLook(), deviceLight.matches);
+  for (const [name, value] of Object.entries(vars)) {
+    if (shown) root.style.setProperty(name, value); else root.style.removeProperty(name);
+  }
+  root.classList.toggle('light', mode === 'light');
+  root.classList.toggle('backed', backed);
+  $('meta[name=theme-color]').content = top;
+  if (!shown?.photo || !photo) {
+    if (photoUrl) URL.revokeObjectURL(photoUrl.url);
+    photoUrl = null;
+    backdrop.style.backgroundImage = '';
+  } else if (photoUrl?.from !== photo) {
+    if (photoUrl) URL.revokeObjectURL(photoUrl.url);
+    photoUrl = { from: photo, url: URL.createObjectURL(photoBlob(photo)) };
+    backdrop.style.backgroundImage = `url("${photoUrl.url}")`;
+  }
+  backdrop.classList.toggle('photo', !!photoUrl);
+}
+deviceLight.addEventListener('change', () => { showLook(); if (state && route() === 'appearance' && !sheet.open) render(); });
+
+/** Unlocks the saved photo. A photo that can't be opened never keeps the budget from opening. */
+async function loadPhoto() {
+  const mine = session;
+  if (!state.settings.appearance.photo) return;
+  let text = null;
+  try { text = await openWithKey(await read('photo'), mine); } catch { /* missing or damaged: the page says so */ }
+  if (session !== mine || photo) return; // locked again, or a new one was picked meanwhile
+  photo = isPhotoText(text) ? text : null;
+  showLook();
+  if (route() === 'appearance' && !sheet.open) render();
+}
+
 // ---------- Screens ----------
 
 const route = () => location.hash.slice(1) || 'home';
@@ -68,6 +122,7 @@ function go(to) {
 function showGate(screen) {
   gate = screen;
   main.innerHTML = screen;
+  showLook();
   syncForm(main);
   $('#tabs').innerHTML = '';
   scrollTo(0, 0);
@@ -76,6 +131,7 @@ function showGate(screen) {
 function leaveSetup() {
   gate = null;
   firstRun = {};
+  showLook();
   render();
   scrollTo(0, 0);
 }
@@ -84,9 +140,11 @@ function leaveSetup() {
 function syncForm(root) {
   for (const part of root.querySelectorAll('[data-when]')) {
     const [name, values] = part.dataset.when.split(':');
-    const field = $(`[name="${name}"]`, root);
-    const value = field.type === 'checkbox' ? (field.checked ? 'on' : 'off') : field.value;
-    part.hidden = !values.split('|').includes(value);
+    part.hidden = !name.split('|').some((n) => {
+      const field = $(`[name="${n}"]`, root);
+      const value = field.type === 'checkbox' ? (field.checked ? 'on' : 'off') : field.value;
+      return values.split('|').includes(value);
+    });
   }
   if ($('#ticks', root)) syncSetup(root);
 }
@@ -95,7 +153,8 @@ function syncForm(root) {
 function syncSetup(root) {
   const picked = [...root.querySelectorAll('[data-envelope]:checked')].map((el) => ({ key: el.value, name: el.dataset.envelope }));
   for (const menu of root.querySelectorAll('[data-picked]')) {
-    menu.innerHTML = G.pickedOptions(picked, menu.dataset.touched ? menu.value : menu.dataset.prefer, menu.dataset.empty);
+    const fits = picked.filter((p) => p.key !== menu.dataset.without);
+    menu.innerHTML = G.pickedOptions(fits, menu.dataset.touched ? menu.value : menu.dataset.prefer, menu.dataset.empty, menu.dataset.extra ? G.LEFTOVER_CHOICES : {});
   }
   const field = (name) => $(`[name="${name}"]`, root);
   for (const part of root.querySelectorAll('[data-pay]')) {
@@ -104,13 +163,13 @@ function syncSetup(root) {
   const week = field('weekStartsOn');
   if (!week.dataset.touched) { // until it is picked by hand, the week starts on payday
     const byDay = { weekly: field('payWeekday').value, biweekly: field('payAnchor').value && weekday(field('payAnchor').value) };
-    week.value = (field('payday').checked && byDay[field('frequency').value]) || 0;
+    week.value = byDay[field('frequency').value] || 0;
   }
 }
 
-/** The week shown in Spending: this week, or everything when weekly spending is off. */
-function resetWeek() {
-  filter.week = B.hasFeature(state, 'weekly') ? weekOf(today, state.settings.weekStartsOn).start : '';
+/** What Spending shows first: the current budget period, or everything when periods are off. */
+function resetPeriod() {
+  filter.period = B.hasFeature(state, 'weekly') ? B.budgetPeriod(state, today).start : '';
 }
 
 function render() {
@@ -122,6 +181,8 @@ function render() {
     spending: () => V.spending(state, filter, today),
     settings: () => V.settings(state, today, VERSION),
     envelope: () => V.envelope(state, id, today, limit),
+    history: () => V.history(state, filter, today, limit),
+    appearance: () => V.appearance(state, !!photo, deviceLight.matches),
   }[screen];
   try {
     main.innerHTML = draw?.() || V.home(state, today);
@@ -129,7 +190,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, screen === 'envelope' ? 'home' : screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', appearance: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -148,9 +209,12 @@ function openBudget(nextState, nextSession) {
   session = nextSession;
   gate = null;
   firstRun = {};
+  photo = null;
+  showLook();
+  photoLoad = loadPhoto();
   lastActive = Date.now();
   today = todayISO();
-  resetWeek();
+  resetPeriod();
   tabs?.postMessage('opened');
   render();
   scrollTo(0, 0);
@@ -162,8 +226,9 @@ function lock() {
   session = null;
   firstRun = {};
   state = null;
+  photo = null;
   payForm = newPayForm();
-  Object.assign(filter, { search: '', week: null, categoryId: '' });
+  Object.assign(filter, noFilter);
   closeSheet();
   sheet.innerHTML = '';
   $('#toast').textContent = '';
@@ -255,14 +320,20 @@ function readSetup(data) {
   }
   if (data.has('weekly')) {
     answers.weekStartsOn = Number(data.get('weekStartsOn'));
-    if (data.has('reset') && data.get('resetMode') === 'fixed') answers.reset = { mode: 'fixed', amountCents: amountFrom(data, 'resetAmount') };
+    if (data.has('reset')) {
+      const fixed = data.get('resetMode') === 'fixed';
+      answers.reset = { mode: fixed ? 'fixed' : 'all', amountCents: fixed ? amountFrom(data, 'resetAmount') : 0, to: data.get('resetTo') };
+    }
+  }
+  if (payday || data.has('weekly')) {
+    answers.paySchedule = readSchedule(data);
+    B.checkSchedule(answers.paySchedule);
   }
   const name = data.get('payoutName').trim();
   if (data.has('payouts') && (name || data.get('payoutAmount').trim())) {
     answers.payout = { name, amountCents: cents('payoutAmount'), dayOfMonth: Number(data.get('payoutDay')), envelopeKey: data.get('payoutFrom') };
   }
   const next = newBudget(today, answers);
-  if (payday) B.setPaySchedule(next, readSchedule(data));
   if (answers.reset) B.setReset(next, answers.reset);
   return next;
 }
@@ -297,7 +368,8 @@ function openSheet(title, body, onSubmit) {
   syncForm(sheet);
 }
 const closeSheet = () => sheet.open && sheet.close();
-sheet.addEventListener('close', () => { onSheetClose?.(); onSheetClose = null; onSheetSubmit = null; });
+// This event arrives late. If another sheet has opened by then, its buttons must keep working.
+sheet.addEventListener('close', () => { if (sheet.open) return; onSheetClose?.(); onSheetClose = null; onSheetSubmit = null; });
 sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
 
 /** Asks a yes/no question. Closing the sheet any other way means no. */
@@ -342,10 +414,10 @@ const actions = {
 
   purchase() {
     openSheet('Add purchase', V.purchaseSheet(state, today), async (data) => {
-      const input = { amountCents: amountFrom(data), note: data.get('note'), categoryId: data.get('categoryId'), date: data.get('date'), today };
+      const input = { envelopeId: data.get('envelopeId'), amountCents: amountFrom(data), note: data.get('note'), categoryId: data.get('categoryId'), date: data.get('date'), today };
       const change = (s) => B.addPurchase(s, input);
       tryOut(change);
-      if (await okBelowZero(state.settings.spendingEnvelopeId, -input.amountCents)) await finish(change, 'Purchase saved');
+      if (await okBelowZero(input.envelopeId, -input.amountCents)) await finish(change, 'Purchase saved');
     });
   },
 
@@ -363,10 +435,11 @@ const actions = {
     const entry = state.history.find((x) => x.id === id);
     openSheet(entry.voided ? 'Canceled entry' : 'Edit entry', V.entrySheet(state, entry, today), async (data) => {
       if (entry.voided) return;
-      const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), categoryId: data.get('categoryId'), today };
+      const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), categoryId: data.get('categoryId'), envelopeId: data.get('envelopeId') ?? entry.envelopeId, today };
       const change = (s) => B.editEntry(s, id, input);
-      const difference = tryOut(change).amountCents - entry.amountCents;
-      if (await okBelowZero(entry.envelopeId, difference)) await finish(change, 'Entry updated');
+      const { amountCents } = tryOut(change);
+      const difference = input.envelopeId === entry.envelopeId ? amountCents - entry.amountCents : amountCents;
+      if (await okBelowZero(input.envelopeId, difference)) await finish(change, 'Entry updated');
     });
   },
 
@@ -448,40 +521,60 @@ const actions = {
     const yes = await ask(`Delete ${name}?`, 'It won’t be taken out again. What it already took out stays in history.', 'Delete payout', true);
     if (yes) await finish((s) => B.deletePayout(s, id), 'Payout deleted');
   },
-  // Weekly reset
+  // Leftover money
   leftover: openLeftover,
   'leftover-keep': () => finish((s) => B.settleLeftover(s, 0, today), 'Left where it is'),
-  async 'leftover-cushion'() {
-    await commit((s) => B.setFeature(s, 'cushion', true, today));
-    render();
-    openLeftover();
-  },
   async 'undo-leftover'({ id }) {
     const [a, b] = state.history.filter((x) => x.groupId === id).sort((x, y) => x.amountCents - y.amountCents);
     const after = (x) => { const env = B.getEnvelope(state, x.envelopeId); return `${env.name} goes to ${formatMoney(env.balanceCents - x.amountCents)}`; };
-    const yes = await ask('Undo weekly leftover?', `${after(a)} and ${after(b)}. Both entries stay in history, marked canceled.`, 'Undo');
-    if (yes) await finish((s) => B.voidGroup(s, id), 'Weekly leftover undone');
+    const yes = await ask('Undo this move?', `${after(a)} and ${after(b)}. Both entries stay in history, marked canceled.`, 'Undo');
+    if (yes) await finish((s) => B.voidGroup(s, id), 'Leftover move undone');
   },
   'edit-reset'() {
-    openSheet('Weekly reset', V.resetSheet(state), async (data) => {
+    openSheet('Amount to offer', V.resetSheet(state), async (data) => {
       const mode = data.get('resetMode');
       const amountCents = mode === 'fixed' ? amountFrom(data, 'resetAmount') : 0;
-      await finish((s) => B.setReset(s, { mode, amountCents }), 'Weekly reset saved');
+      await finish((s) => B.setReset(s, { mode, amountCents }), 'Saved');
     });
   },
   'edit-schedule'() {
-    openSheet('Pay schedule', V.scheduleSheet(state, today), async (data) => {
+    openSheet(B.hasFeature(state, 'payday') ? 'Pay schedule' : 'Budget period', V.scheduleSheet(state, today), async (data) => {
       const schedule = readSchedule(data);
-      await finish((s) => B.setPaySchedule(s, schedule), 'Pay schedule saved');
+      await finish((s) => B.setPaySchedule(s, schedule, today), 'Schedule saved');
+      resetPeriod();
     });
+  },
+
+  // Appearance
+  async look({ key, value }) {
+    await commit((s) => B.setLook(s, { [key]: value || null }));
+    render();
+  },
+  async 'remove-photo'() {
+    const yes = await ask('Remove your photo?', 'The app’s copy is deleted from this device. The one in your photo library is not touched.', 'Remove photo');
+    if (!yes) return;
+    await commit((s) => B.setLook(s, { photo: false, backupPhoto: false }), null, null);
+    closeSheet();
+    render();
+    toast('Photo removed');
+  },
+  async 'reset-look'() {
+    const yes = !state.settings.appearance.photo
+      || await ask('Reset to default?', 'This also deletes the app’s copy of your background photo.', 'Reset to default');
+    if (!yes) return;
+    await commit((s) => B.setLook(s, defaultLook()), null, null);
+    closeSheet();
+    render();
+    toast('Back to the default look');
   },
 
   preset({ id }) {
     const form = $('[data-form=setup]');
-    const { envelopes, features, overflowKey = '', payoutName = '' } = PRESETS[id];
+    const { envelopes, features, overflowKey = '', payoutName = '', resetTo = 'ask' } = PRESETS[id];
     for (const key of Object.keys(SUGGESTED)) form.elements[`has-${key}`].checked = envelopes.includes(key);
     for (const f of ['payday', 'payouts', 'weekly', 'reset']) form.elements[f].checked = features.includes(f);
     form.elements.overflowKey.dataset.prefer = overflowKey;
+    form.elements.resetTo.dataset.prefer = resetTo;
     if (['', 'Rent'].includes(form.elements.payoutName.value)) form.elements.payoutName.value = payoutName;
     form.querySelectorAll('[data-act=preset]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
     syncForm(form);
@@ -520,7 +613,12 @@ const actions = {
       <p class="error" role="alert"></p><button class="btn main">Change passcode</button>`, async (data) => {
       await openWithPasscode(await read('vault'), data.get('current'));
       const next = await newKeyFrom(data);
-      await commit((s) => { s.settings.lastBackupAt = null; }, next);
+      await photoLoad;
+      const kept = photo; // locked with the new key too, or dropped if it could not be opened
+      await commit((s) => {
+        s.settings.lastBackupAt = null;
+        if (!kept) B.setLook(s, { photo: false, backupPhoto: false });
+      }, next, kept);
       closeSheet();
       render();
       toast('Passcode changed. Save a new backup.');
@@ -546,8 +644,9 @@ function replace(target, source) {
   Object.assign(target, source);
 }
 
+/** The photo goes in only when the person ticked it. */
 const backupFile = async (data, key) =>
-  new File([JSON.stringify(await seal(JSON.stringify(data), key))], `budget-backup-${today}.json`, { type: 'application/json' });
+  new File([JSON.stringify(await seal(JSON.stringify(data.settings.appearance.backupPhoto && photo ? { ...data, photo } : data), key))], `budget-backup-${today}.json`, { type: 'application/json' });
 
 /** Opens the iPhone share menu, or downloads on a computer. False means the person backed out. */
 async function exportFile(file) {
@@ -586,9 +685,13 @@ const forms = {
   async setup(data) {
     const next = readSetup(data);
     if (!session) { await firstBackup(next); return; }
-    await commit((s) => replace(s, next)); // setting up again: encryption is already on
+    await commit((s) => { // setting up again: encryption is already on, and the look is kept
+      const { appearance } = s.settings;
+      replace(s, next);
+      s.settings.appearance = appearance;
+    });
     payForm = newPayForm();
-    resetWeek();
+    resetPeriod();
     location.hash = 'home';
     leaveSetup();
     toast('Your new budget is ready');
@@ -647,16 +750,22 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.addEventListener('input', (event) => {
+  const { look } = event.target.dataset;
+  if (look && event.target.type !== 'checkbox') { // try it out while choosing; saved on "change"
+    showLook({ ...state.settings.appearance, [look]: look === 'dim' ? Number(event.target.value) : event.target.value });
+  }
   if ('leftover' in event.target.dataset) {
-    const pending = B.weeklyLeftover(state, today);
-    const cents = parseMoney(event.target.value);
+    const pending = B.pendingLeftover(state, today);
+    if (!pending) return;
+    const cents = parseMoney(event.target.form.elements.amount.value);
     const fits = cents !== null && cents <= pending.leftoverCents;
-    $('#leftover-preview').innerHTML = fits ? V.leftoverPreview(state, pending, cents) : h`Enter an amount up to ${formatMoney(pending.leftoverCents)}.`;
+    $('#leftover-preview').innerHTML = fits ? V.leftoverPreview(state, pending, cents, event.target.form.elements.toId.value) : h`Enter an amount up to ${formatMoney(pending.leftoverCents)}.`;
   }
   const { filter: key } = event.target.dataset;
   if (key) {
     filter[key] = event.target.value;
-    $('#spending-results').innerHTML = V.spendingResults(state, filter, today);
+    if (key === 'historyEnvelopeId') $('#history-results').innerHTML = V.historyResults(state, filter, today, limit);
+    else $('#spending-results').innerHTML = V.spendingResults(state, filter, today);
   }
 });
 
@@ -671,62 +780,93 @@ document.addEventListener('change', async (event) => {
       const { feature } = el.dataset;
       try { await commit((s) => B.setFeature(s, feature, el.checked, today)); } finally { render(); }
       payForm = newPayForm();
-      resetWeek();
+      resetPeriod();
       toast(el.checked ? 'Turned on' : 'Turned off');
     }
     if (el.dataset.setting) {
       const key = el.dataset.setting;
       await commit((s) => {
-        if (key === 'weekStartsOn') B.setWeekStart(s, Number(el.value), today);
+        if (key === 'resetTo') B.setLeftoverTo(s, el.value, today);
+        else if (key === 'weekStartsOn') B.setWeekStart(s, Number(el.value), today);
         else s.settings[key] = el.value || null;
       });
-      resetWeek();
-      if (route() === 'spending') render();
+      resetPeriod();
+      render();
       toast('Saved');
+    }
+    if (el.dataset.look) {
+      const value = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+      try { await commit((s) => B.setLook(s, { [el.dataset.look]: value })); } finally { if (el.type === 'color') render(); }
+    }
+    if ('photo' in el.dataset && el.files[0]) {
+      toast('Preparing your photo…');
+      const small = await shrinkPhoto(el.files[0]);
+      await commit((s) => B.setLook(s, { photo: true }), null, small);
+      render();
+      toast('Photo saved on this device');
     }
     if ('restore' in el.dataset && el.files[0]) await restore(el.files[0]);
   } catch (error) {
     toast(explain(error));
   } finally {
-    if ('restore' in el.dataset) el.value = '';
+    if (el.type === 'file') el.value = '';
   }
 });
 
 async function restore(file) {
   const box = readBox(await file.text());
   if (session && box.salt === session.salt) { // made with the current passcode
-    await confirmRestore(B.readState(await openWithKey(box, session)));
+    await confirmRestore(readBackup(await openWithKey(box, session)));
     return;
   }
   openSheet('Open backup', h`${G.passcodeField('passcode', 'Passcode for this backup', 'The one you had when you made it.')}
     <p class="error" role="alert"></p><button class="btn main">Open backup</button>`, async (data) => {
     const opened = await openWithPasscode(box, data.get('passcode'));
-    const next = B.readState(opened.text);
-    if (session) { await confirmRestore(next); return; }
-    await write('vault', await seal(JSON.stringify(next), opened.session)); // new phone: keep the backup's passcode
+    const found = readBackup(opened.text);
+    if (session) { await confirmRestore(found); return; }
+    B.setLook(found.next, { photo: !!found.photo });
+    await writeAll({ // new phone: keep the backup's passcode
+      vault: await seal(JSON.stringify(found.next), opened.session),
+      photo: found.photo && await seal(found.photo, opened.session),
+    });
     closeSheet();
-    openBudget(next, opened.session);
+    openBudget(found.next, opened.session);
     toast('Backup restored');
     await catchUp();
   });
 }
 
-async function confirmRestore(next) {
+/** Checks a backup, and takes the photo out of the budget data if there is one. */
+function readBackup(text) {
+  const next = B.readState(text);
+  const found = isPhotoText(next.photo) ? next.photo : null;
+  delete next.photo;
+  return { next, photo: found };
+}
+
+/** A backup with a look but no photo keeps the photo already on this phone, if both use one. */
+async function confirmRestore({ next, photo: found }) {
   const newest = B.sortedHistory(next)[0];
   const yes = await ask('Replace everything with this backup?',
     `It has ${next.history.length} history entries${newest ? `, the latest from ${showDate(newest.date, today)}` : ''}. What’s in the app now will be replaced.`, 'Restore backup');
   if (!yes) return;
-  await finish((s) => replace(s, next), 'Backup restored');
-  resetWeek();
+  await photoLoad;
+  const nextPhoto = found ?? (next.settings.appearance.photo ? photo : null);
+  B.setLook(next, { photo: !!nextPhoto });
+  await commit((s) => replace(s, next), null, nextPhoto);
+  resetPeriod();
+  closeSheet();
+  render();
+  toast('Backup restored');
   payForm = newPayForm();
   await catchUp();
 }
 
-/** Runs on opening and on a new day: due payouts first, then the finished budget week. */
+/** Runs on opening and on a new day: due payouts first, then the finished budget period. */
 async function catchUp() {
   if (!state) return;
   await postPayouts();
-  const pending = state && B.weeklyLeftover(state, today);
+  const pending = state && B.pendingLeftover(state, today);
   if (!pending) return;
   if (pending.fromId && !pending.leftoverCents) {
     await commit((s) => B.settleLeftover(s, 0, today));
@@ -736,11 +876,13 @@ async function catchUp() {
 
 /** Shows what would move and waits for a yes. Closing it changes nothing and leaves a reminder on Home. */
 function openLeftover() {
-  const pending = B.weeklyLeftover(state, today);
-  openSheet('Your budget week is over', V.leftoverSheet(state, pending), async (data) => {
+  const pending = B.pendingLeftover(state, today);
+  if (!pending) return;
+  openSheet(`Your budget ${V.periodWord(state)} is over`, V.leftoverSheet(state, pending), async (data) => {
     const cents = amountFrom(data);
-    tryOut((s) => B.settleLeftover(s, cents, today));
-    await finish((s) => B.settleLeftover(s, cents, today), cents ? 'Moved. You can undo it in Spending.' : 'Left where it is');
+    const change = (s) => B.settleLeftover(s, cents, today, data.get('toId'));
+    tryOut(change);
+    await finish(change, cents ? 'Moved. You can undo it in Spending.' : 'Left where it is');
   });
 }
 
@@ -765,7 +907,7 @@ document.addEventListener('visibilitychange', async () => {
   if (!document.hidden) lockIfIdle();
   if (document.hidden || !state || todayISO() === today) return;
   today = todayISO();
-  resetWeek();
+  resetPeriod();
   if (payForm.step === 'amount' && !payForm.payText) payForm = newPayForm();
   if (!sheet.open) { render(); }
   try { await catchUp(); } catch (error) { toast(explain(error)); }

@@ -38,15 +38,17 @@ export const dayField = (name, label, value) => h`<label class="field"><span>${l
   ${Array.from({ length: 31 }, (_, i) => h`<option value="${i + 1}" ${i + 1 === value ? h`selected` : ''}>${ordinal(i + 1)}</option>`)}</select></label>`;
 
 // data-when="field:value|value" shows a part of a form only while that field has one of those values.
-export function scheduleFields(s, today) {
+// data-when="a|b:on" shows it while any of those fields does.
+// `paid` is false when payday rules are off: then the schedule only sets how long a budget period is.
+export function scheduleFields(s, today, paid = true) {
   const names = { weekly: 'Every week', biweekly: 'Every two weeks', semimonthly: 'Twice a month', monthly: 'Once a month' };
-  return h`<label class="field"><span>How often do you get paid?</span><select name="frequency">
+  return h`<label class="field"><span>${paid ? 'How often do you get paid?' : 'How often does your budget start over?'}</span><select name="frequency">
       ${Object.entries(names).map(([id, label]) => h`<option value="${id}" ${id === s.frequency ? h`selected` : ''}>${label}</option>`)}</select></label>
-    <div data-when="frequency:weekly"><label class="field"><span>On which day?</span><select name="payWeekday">${weekdayOptions(s.weekday ?? 5)}</select></label></div>
-    <div data-when="frequency:biweekly"><label class="field"><span>Date of one payday</span><input type="date" name="payAnchor" value="${s.anchor ?? today}">
-      <small>Your last one or your next one. The rest are counted from it.</small></label></div>
-    <div data-when="frequency:semimonthly|monthly">${dayField('payDay1', 'Payday', s.days?.[0] ?? 1)}</div>
-    <div data-when="frequency:semimonthly">${dayField('payDay2', 'Second payday', s.days?.[1] ?? 15)}</div>
+    <div ${paid ? h`data-when="frequency:weekly"` : h`hidden`}><label class="field"><span>On which day?</span><select name="payWeekday">${weekdayOptions(s.weekday ?? 5)}</select></label></div>
+    <div data-when="frequency:biweekly"><label class="field"><span>${paid ? 'Date of one payday' : 'A date in the first week'}</span><input type="date" name="payAnchor" value="${s.anchor ?? today}">
+      <small>${paid ? 'Your last one or your next one. The rest are counted from it.' : 'The two weeks are counted from the week with this date.'}</small></label></div>
+    <div data-when="frequency:semimonthly|monthly">${dayField('payDay1', paid ? 'Payday' : 'Starts on', s.days?.[0] ?? 1)}</div>
+    <div data-when="frequency:semimonthly">${dayField('payDay2', paid ? 'Second payday' : 'And again on', s.days?.[1] ?? 15)}</div>
     <p class="muted small" data-when="frequency:semimonthly|monthly">In shorter months, a late day moves to the last day.</p>`;
 }
 
@@ -54,20 +56,22 @@ export const FEATURES = {
   payday: ['Payday rules', 'Split each paycheck between envelopes automatically.'],
   cushion: ['Money Cushion', 'An envelope for emergencies. With payday rules on, it asks how much to add each time.'],
   payouts: ['Recurring payouts', 'Take a set amount out of an envelope each month, such as rent or a subscription.'],
-  weekly: ['Weekly spending', 'See what you spent this week. The count starts over on a day you choose.'],
-  reset: ['Weekly reset', 'When a budget week ends, offers to move unspent money into Money Cushion. It always asks first.'],
+  weekly: ['Budget periods', 'See what you spent this week, two weeks or month. The count starts over each period.'],
+  reset: ['Leftover money', 'When a budget period ends, offers to move unspent money to an envelope you choose. It always asks first.'],
 };
 
 const toggle = (id, details) => h`<div class="card"><label class="check"><input type="checkbox" name="${id}">
     <span><strong>${FEATURES[id][0]}</strong><br><span class="muted small">${FEATURES[id][1]}</span></span></label>
   <div class="stack" style="margin-top:12px" data-when="${id}:on">${details}</div></div>`;
 
+export const LEFTOVER_CHOICES = { ask: 'Ask me each time', leave: 'Leave it where it is' };
+
 export const resetFields = (reset) => h`
   <label class="field"><span>How much should it offer to move?</span><select name="resetMode">
     <option value="all">Everything left over</option><option value="fixed" ${reset.mode === 'fixed' ? h`selected` : ''}>A set amount</option></select></label>
   <label class="field" data-when="resetMode:fixed"><span>Up to</span>
     <input name="resetAmount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${reset.amountCents ? toInput(reset.amountCents) : ''}"></label>
-  <p class="muted small">Start your week on payday, so a new paycheck isn’t counted as leftover. If one paycheck has to last longer than a week, choose a set amount.</p>`;
+  <p class="muted small">If your periods are weekly or every two weeks, start your week on payday, so a new paycheck isn’t counted as leftover.</p>`;
 
 /** One tickable envelope. `key` is a suggested one's name, or own0, own1... for the person's own. */
 export const envelopeTick = (key, { name, icon, color }, on) => h`<li><label class="row"><input type="checkbox" class="tick" name="has-${key}" value="${key}" data-envelope="${name}" ${on ? h`checked` : ''}>
@@ -78,8 +82,10 @@ export const envelopePay = (key, name) => (key === 'cushion'
   : h`<div class="pair" data-pay="${key}">${money(`pay-${key}`, `${name}, each payday`)}${money(`stop-${key}`, 'Stop when it has')}</div>`);
 
 /** Options for "which envelope" menus, limited to the ones ticked. */
-export const pickedOptions = (picked, selected, empty) => h`${empty ? h`<option value="">${empty}</option>` : ''}
+export const pickedOptions = (picked, selected, empty, extra = {}) => h`${Object.entries(extra).map(([id, label]) => h`<option value="${id}" ${id === selected ? h`selected` : ''}>${label}</option>`)}${empty ? h`<option value="">${empty}</option>` : ''}
   ${picked.map(({ key, name }) => h`<option value="${key}" ${key === selected ? h`selected` : ''}>${name}</option>`)}`;
+
+const weekStartField = (body) => h`<div data-when="frequency:weekly|biweekly">${body}</div>`;
 
 const pickMenu = (name, label, prefer, empty, hint) => h`<label class="field"><span>${label}</span>
   <select name="${name}" data-picked data-prefer="${prefer}" data-empty="${empty}"></select>${hint ? h`<small>${hint}</small>` : ''}</label>`;
@@ -97,18 +103,21 @@ export const setup = (restart, today) => h`<h1>Pick your envelopes</h1>
     <ul class="rows" id="ticks">${Object.entries(SUGGESTED).map(([key, e]) => envelopeTick(key, e, false))}</ul>
     <button type="button" class="btn" style="margin-top:12px" data-act="add-own">Add my own</button>
     <h2>Extras</h2>
-    ${toggle('payday', h`${scheduleFields({ frequency: 'weekly' }, today)}
-      <p class="muted small">Amounts are optional. Leave one blank to add nothing on payday.</p>
+    ${toggle('payday', h`<p class="muted small">Amounts are optional. Leave one blank to add nothing on payday.</p>
       <div class="stack" id="pays">${Object.entries(SUGGESTED).map(([key, e]) => envelopePay(key, e.name))}</div>
       ${pickMenu('leftoverKey', 'Whatever is left goes to', 'spending', 'Decide later')}
       ${pickMenu('overflowKey', 'When an envelope is full, extra goes to', '', 'Whatever gets the leftovers')}`)}
     ${toggle('payouts', h`<label class="field"><span>What is it for?</span><input name="payoutName" maxlength="40" autocomplete="off" placeholder="Name"></label>
       ${money('payoutAmount', 'Amount each month')}${dayField('payoutDay', 'Day of the month', 1)}
       ${pickMenu('payoutFrom', 'Comes out of', 'bills', '', 'Leave the name blank to skip this. You can add more payouts in Settings.')}`)}
-    ${toggle('weekly', h`<label class="field"><span>Weeks start on</span><select name="weekStartsOn">${weekdayOptions(0)}</select></label>
+    ${toggle('weekly', h`${weekStartField(h`<label class="field"><span>Weeks start on</span><select name="weekStartsOn">${weekdayOptions(0)}</select></label>`)}
+      <p class="muted small">A budget period is as long as the time between your paydays.</p>
       <label class="check"><input type="checkbox" name="reset"><span>${FEATURES.reset[0]}<br><span class="muted small">${FEATURES.reset[1]}</span></span></label>
-      <div class="stack" data-when="reset:on">${resetFields({ mode: 'all', amountCents: 0 })}
-        <p class="muted small">It needs Spending Power and Money Cushion. Without them, your money stays where it is.</p></div>`)}
+      <div class="stack" data-when="reset:on">
+        <label class="field"><span>Where should leftover Spending Power go?</span><select name="resetTo" data-picked data-prefer="ask" data-empty="" data-without="spending" data-extra="leftover"></select></label>
+        ${resetFields({ mode: 'all', amountCents: 0 })}
+        <p class="muted small">Without a Spending Power envelope there is nothing to move, so your money stays where it is.</p></div>`)}
+    <div class="card stack" data-when="payday|weekly:on">${scheduleFields({ frequency: 'weekly' }, today)}</div>
     <div class="stack" style="margin-top:16px">${error}
       <button class="btn main">${restart ? 'Replace my budget' : 'Continue'}</button>${cancel(restart)}</div></form>`;
 

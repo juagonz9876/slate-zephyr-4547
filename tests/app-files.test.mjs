@@ -36,17 +36,17 @@ test('screens escape notes, so text can never run as code', () => {
   const s = sampleState('2026-12-24');
   s.history.at(-1).note = '<img src=x onerror=alert(1)>';
   s.envelopes[0].name = '"><script>x</script>';
-  const all = [V.home(s, '2026-12-24'), V.settings(s, '2026-12-24', 'x'), V.spending(s, { search: '"><b>', week: '', categoryId: '' }, '2026-12-24')].join('');
+  const all = [V.home(s, '2026-12-24'), V.settings(s, '2026-12-24', 'x'), V.spending(s, { search: '"><b>', period: '', categoryId: '' }, '2026-12-24')].join('');
   assert.doesNotMatch(all, /<img|<script|"><b>/);
 });
 
 const day = '2026-12-18';
-const everything = (s) => [V.tabBar(s, 'home'), V.home(s, day), V.spending(s, { search: '', week: '', categoryId: '' }, day),
-  V.settings(s, day, 'x').toString().replace(/<h2>Features[\s\S]*?<\/div>/, ''),
+const everything = (s) => [V.tabBar(s, 'home'), V.home(s, day), V.spending(s, { search: '', period: '', categoryId: '' }, day),
+  V.settings(s, day, 'x').toString().replace(/<label class="check"[\s\S]*?<\/label>/g, ''),
   ...s.envelopes.flatMap((e) => [V.envelope(s, e.id, day, 9), V.envelopeSheet(s, e, [], [])])].join('');
 
 test('screens show nothing about features that are off', () => {
-  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /weekly reset/i };
+  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i };
   for (const keys of [['savings'], ['savings', 'spending'], ['food', 'business', 'bills']]) {
     const envelopes = keys.map((key) => ({ key }));
     for (const [feature, word] of Object.entries(words)) {
@@ -68,14 +68,17 @@ test('setup: three presets, nine suggestions, nothing ticked and nothing about o
 });
 
 test('weekly reset: the preview says exactly what will happen', () => {
-  const s = newBudget(day, { envelopes: [{ key: 'spending' }, { key: 'cushion' }], features: ['weekly', 'reset'], weekStartsOn: 5 });
+  const s = newBudget(day, { envelopes: [{ key: 'spending' }, { key: 'cushion' }], features: ['weekly', 'reset'], weekStartsOn: 5, reset: { to: 'cushion' } });
   B.deposit(s, { envelopeId: 'env-spending', amountCents: 5000, date: day, today: day });
-  const text = String(V.leftoverSheet(s, B.weeklyLeftover(s, '2026-12-25')));
+  const text = String(V.leftoverSheet(s, B.pendingLeftover(s, '2026-12-25')));
   assert.match(text, /\$50\.00 leftover will move to Money Cushion/);
   assert.match(text, /Spending Power will have \$0\.00/);
   assert.match(text, /Leave it in Spending Power/);
+  s.settings.reset.to = 'ask';
+  const ask = String(V.leftoverSheet(s, B.pendingLeftover(s, '2026-12-25')));
+  assert.match(ask, /Choose where it goes, or leave it/);
   B.setFeature(s, 'cushion', false, day);
-  const stay = String(V.leftoverSheet(s, B.weeklyLeftover(s, '2026-12-25')));
+  const stay = String(V.leftoverSheet(s, B.pendingLeftover(s, '2026-12-25')));
   assert.match(stay, /can stay where it is/);
   assert.doesNotMatch(stay, /will move|Move it/);
 });

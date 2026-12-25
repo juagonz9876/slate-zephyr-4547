@@ -1,9 +1,9 @@
 // Saves the app's own files on the phone so it opens with no internet.
 // STAMP changes whenever a file changes: run "npm run stamp" after editing. A test checks it.
-const STAMP = '198dca843fc0';
+const STAMP = 'bb6df23c744e';
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/styles.css',
-  'js/app.js', 'js/dates.js', 'js/engine.js', 'js/gate.js', 'js/html.js', 'js/money.js', 'js/seed.js', 'js/store.js', 'js/vault.js', 'js/views.js',
+  'js/app.js', 'js/dates.js', 'js/engine.js', 'js/gate.js', 'js/html.js', 'js/money.js', 'js/photo.js', 'js/seed.js', 'js/store.js', 'js/theme.js', 'js/vault.js', 'js/views.js',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 const PREFIX = 'budget-app-';

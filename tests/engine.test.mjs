@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from '../js/engine.js';
 import { newBudget, PRESETS, SUGGESTED } from '../js/seed.js';
+import { defaultLook } from '../js/theme.js';
 import { fullBudget, sampleState } from './sample.mjs';
 import { formatMoney, parseMoney, toInput } from '../js/money.js';
-import { addDays, dayIn, describeSchedule, isDate, nextMonth, nextPayday, todayISO, weekOf, weekday } from '../js/dates.js';
+import { addDays, dayIn, describeSchedule, isDate, nextMonth, nextPayday, todayISO, weekOf, weekday, periodOf } from '../js/dates.js';
 
 // Every amount in these tests is made up.
 const DAY = '2026-12-18';
@@ -260,11 +261,11 @@ test('spending list: search, week, category and totals', () => {
   buy(500, '2026-12-17', 'Protein bar at gym', 'cat-food');
   buy(700, '2026-12-18', 'Snacks', 'cat-food');
   buy(3100, '2026-12-18', 'Gas', 'cat-gas');
-  const week = weekOf(DAY, 5);
+  const period = weekOf(DAY, 5);
   assert.equal(B.findPurchases(s, { search: 'PROTEIN' }).length, 1);
-  assert.equal(B.findPurchases(s, { week }).length, 2);
-  assert.equal(B.findPurchases(s, { week, categoryId: 'cat-gas' }).length, 1);
-  const sum = B.summarize(s, B.findPurchases(s, { week }));
+  assert.equal(B.findPurchases(s, { period }).length, 2);
+  assert.equal(B.findPurchases(s, { period, categoryId: 'cat-gas' }).length, 1);
+  const sum = B.summarize(s, B.findPurchases(s, { period }));
   assert.equal(sum.totalCents, 3800);
   assert.deepEqual(sum.byCategory.map((c) => [c.category.name, c.cents]), [['Gas', 3100], ['Food', 700]]);
 });
@@ -306,7 +307,7 @@ test('setup: every mix of suggested envelopes works, with and without the extras
       assert.equal(s.settings.spendingEnvelopeId, keys.includes('spending') ? 'env-spending' : null);
       assert.equal(B.hasFeature(s, 'cushion'), keys.includes('cushion'));
       B.checkState(s);
-      assert.equal(B.weeklyLeftover(s, DAY), null);
+      assert.equal(B.pendingLeftover(s, DAY), null);
       assert.equal(B.runScheduledPayouts(s, '2028-01-01').length, 0);
     }
   }
@@ -342,8 +343,6 @@ test('setup: only one envelope, of your own, can take a whole paycheck and a pur
   assert.deepEqual([env.name, env.targetCents, env.rule.type], ['Trip', 90000, 'remainder']);
   B.savePayday(s, { payCents: 10000, date: DAY, today: DAY });
   const buy = () => B.addPurchase(s, { amountCents: 500, date: DAY, note: 'Tea', categoryId: 'cat-food', today: DAY });
-  assert.throws(buy, /First choose/);
-  s.settings.spendingEnvelopeId = env.id;
   buy();
   assert.equal(env.balanceCents, 9500);
   checkBooks(s);
@@ -371,7 +370,7 @@ test('setup: limits and overflow go where the person chose', () => {
 // Weeks here run Friday to Thursday: Dec 18 to 24, 2026, then a new one from Dec 25.
 
 const resetBudget = (cents = 5000, changes = {}) => {
-  const s = newBudget(DAY, { envelopes: pick('spending', 'cushion'), features: ['weekly', 'reset'], weekStartsOn: 5, ...changes });
+  const s = newBudget(DAY, { envelopes: pick('spending', 'cushion'), features: ['weekly', 'reset'], weekStartsOn: 5, reset: { to: 'cushion' }, ...changes });
   if (cents) put(s, 'spending', cents, '2026-12-19');
   return s;
 };
@@ -379,11 +378,11 @@ const total = (s) => s.envelopes.reduce((n, e) => n + e.balanceCents, 0);
 
 test('weekly reset: asks only after the week ends, and moves nothing by itself', () => {
   const s = resetBudget();
-  assert.equal(B.weeklyLeftover(s, '2026-12-24'), null);
+  assert.equal(B.pendingLeftover(s, '2026-12-24'), null);
   const before = JSON.stringify(s);
-  const p = B.weeklyLeftover(s, '2026-12-25');
+  const p = B.pendingLeftover(s, '2026-12-25');
   assert.deepEqual(p, {
-    week: { start: '2026-12-18', end: '2026-12-24' }, fromId: 'env-spending', toId: s.envelopes[1].id, leftoverCents: 5000, suggestedCents: 5000,
+    period: { start: '2026-12-18', end: '2026-12-24' }, fromId: 'env-spending', toId: s.envelopes[1].id, leftoverCents: 5000, latePayCents: 0, suggestedCents: 5000,
   });
   assert.equal(JSON.stringify(s), before);
 });
@@ -394,7 +393,7 @@ test('weekly reset: moves the money, logs it as Weekly leftover, asks once', () 
   assert.deepEqual(s.envelopes.map((e) => e.balanceCents), [0, 5000]);
   const moved = s.history.filter((x) => x.type === 'leftover');
   assert.deepEqual(moved.map((x) => [x.note, x.date, x.amountCents]), [['Weekly leftover', '2026-12-24', -5000], ['Weekly leftover', '2026-12-24', 5000]]);
-  assert.equal(B.weeklyLeftover(s, '2026-12-31'), null);
+  assert.equal(B.pendingLeftover(s, '2026-12-31'), null);
   assert.throws(() => B.settleLeftover(s, 1, '2026-12-26'), /already taken care of/);
   assert.equal(B.lastLeftover(s, '2026-12-26').amountCents, 5000);
   checkBooks(s);
@@ -404,16 +403,16 @@ test('weekly reset: declining leaves the money and does not ask again that week'
   const s = resetBudget();
   assert.equal(B.settleLeftover(s, 0, '2026-12-25'), null);
   assert.equal(s.history.length, 1);
-  assert.equal(B.weeklyLeftover(s, '2026-12-28'), null);
-  assert.equal(B.weeklyLeftover(s, '2027-01-01').leftoverCents, 5000); // asks again next week
+  assert.equal(B.pendingLeftover(s, '2026-12-28'), null);
+  assert.equal(B.pendingLeftover(s, '2027-01-01').leftoverCents, 5000); // asks again next week
 });
 
 test('weekly reset: a set amount, or any smaller amount, but never more than is left', () => {
   const s = resetBudget();
   B.setReset(s, { mode: 'fixed', amountCents: 2000 });
-  assert.equal(B.weeklyLeftover(s, '2026-12-25').suggestedCents, 2000);
+  assert.equal(B.pendingLeftover(s, '2026-12-25').suggestedCents, 2000);
   B.setReset(s, { mode: 'fixed', amountCents: 9000 });
-  assert.equal(B.weeklyLeftover(s, '2026-12-25').suggestedCents, 5000);
+  assert.equal(B.pendingLeftover(s, '2026-12-25').suggestedCents, 5000);
   assert.throws(() => B.settleLeftover(s, 5001, '2026-12-25'), /more than/);
   assert.throws(() => B.settleLeftover(s, -1, '2026-12-25'), B.BudgetError);
   assert.throws(() => B.setReset(s, { mode: 'fixed', amountCents: 0 }), /above/);
@@ -424,18 +423,18 @@ test('weekly reset: a set amount, or any smaller amount, but never more than is 
 test('weekly reset: a new paycheck is not leftover, and later spending is respected', () => {
   const s = resetBudget();
   put(s, 'spending', 40000, '2026-12-25');
-  assert.equal(B.weeklyLeftover(s, '2026-12-25').leftoverCents, 5000);
+  assert.equal(B.pendingLeftover(s, '2026-12-25').leftoverCents, 5000);
   B.withdraw(s, { envelopeId: 'env-spending', amountCents: 42000, date: '2026-12-25', today: '2026-12-25' });
-  assert.equal(B.weeklyLeftover(s, '2026-12-25').leftoverCents, 3000);
+  assert.equal(B.pendingLeftover(s, '2026-12-25').leftoverCents, 3000);
   B.withdraw(s, { envelopeId: 'env-spending', amountCents: 4000, date: '2026-12-25', today: '2026-12-25' });
-  assert.equal(B.weeklyLeftover(s, '2026-12-25').leftoverCents, 0); // overspent: nothing to move
+  assert.equal(B.pendingLeftover(s, '2026-12-25').leftoverCents, 0); // overspent: nothing to move
 });
 
 test('weekly reset: several missed weeks are asked about once', () => {
   const s = resetBudget();
-  assert.deepEqual(B.weeklyLeftover(s, '2027-01-20').week, { start: '2027-01-08', end: '2027-01-14' });
+  assert.deepEqual(B.pendingLeftover(s, '2027-01-20').period, { start: '2027-01-08', end: '2027-01-14' });
   B.settleLeftover(s, 5000, '2027-01-20');
-  assert.equal(B.weeklyLeftover(s, '2027-01-20'), null);
+  assert.equal(B.pendingLeftover(s, '2027-01-20'), null);
   assert.equal(total(s), 5000);
 });
 
@@ -449,42 +448,191 @@ test('weekly reset: undo puts both sides back and keeps the record', () => {
     assert.deepEqual(s.envelopes.map((e) => e.balanceCents), [5000, 0]);
     assert.ok(s.history.filter((x) => x.groupId === group).every((x) => x.voided));
     assert.equal(B.lastLeftover(s, '2026-12-25'), null);
-    assert.equal(B.weeklyLeftover(s, '2026-12-25'), null);
+    assert.equal(B.pendingLeftover(s, '2026-12-25'), null);
     checkBooks(s);
   }
 });
 
 test('weekly reset: with no cushion or no Spending Power, money can only stay', () => {
   const noCushion = resetBudget(5000, { envelopes: pick('spending') });
-  assert.equal(B.weeklyLeftover(noCushion, '2026-12-25').toId, null);
-  assert.throws(() => B.settleLeftover(noCushion, 100, '2026-12-25'), /Turn on Money Cushion/);
+  assert.equal(B.pendingLeftover(noCushion, '2026-12-25').toId, null);
+  assert.throws(() => B.settleLeftover(noCushion, 100, '2026-12-25'), /Choose which envelope/);
   B.settleLeftover(noCushion, 0, '2026-12-25');
   assert.equal(total(noCushion), 5000);
 
   const noSpending = resetBudget(0, { envelopes: pick('savings', 'cushion') });
   put(noSpending, 'savings', 5000, '2026-12-19');
-  const p = B.weeklyLeftover(noSpending, '2026-12-25');
+  const p = B.pendingLeftover(noSpending, '2026-12-25');
   assert.deepEqual([p.fromId, p.leftoverCents], [null, 0]);
   B.settleLeftover(noSpending, 0, '2026-12-25');
   assert.equal(bal(noSpending, 'savings'), 5000);
-  assert.equal(B.weeklyLeftover(noSpending, '2026-12-25'), null);
+  assert.equal(B.pendingLeftover(noSpending, '2026-12-25'), null);
 
   const same = resetBudget();
   same.settings.spendingEnvelopeId = same.envelopes[1].id; // spending straight from the cushion
-  assert.equal(B.weeklyLeftover(same, '2026-12-25').toId, null);
+  assert.equal(B.pendingLeftover(same, '2026-12-25').toId, null);
 });
 
 test('weekly reset: turning it on or moving the week start never sweeps an earlier week', () => {
   const s = resetBudget(5000, { features: [] });
-  assert.equal(B.weeklyLeftover(s, '2027-01-20'), null);
+  assert.equal(B.pendingLeftover(s, '2027-01-20'), null);
   B.setFeature(s, 'reset', true, '2027-01-20');
   assert.ok(B.hasFeature(s, 'weekly'));
-  assert.equal(B.weeklyLeftover(s, '2027-01-20'), null);
+  assert.equal(B.pendingLeftover(s, '2027-01-20'), null);
   B.setWeekStart(s, 1, '2027-01-20');
-  assert.equal(B.weeklyLeftover(s, '2027-01-24'), null);
-  assert.equal(B.weeklyLeftover(s, '2027-01-25').leftoverCents, 5000);
+  assert.equal(B.pendingLeftover(s, '2027-01-24'), null);
+  assert.equal(B.pendingLeftover(s, '2027-01-25').leftoverCents, 5000);
   B.setFeature(s, 'weekly', false, '2027-01-25');
   assert.equal(B.hasFeature(s, 'reset'), false);
+});
+
+// ---------- Where leftovers go ----------
+
+test('leftover: goes to any envelope, asks each time, or stays', () => {
+  for (const to of ['savings', 'fun', 'cushion', 'ask', 'leave']) {
+    const s = resetBudget(5000, { envelopes: pick('spending', 'savings', 'fun', 'cushion'), reset: { to } });
+    const p = B.pendingLeftover(s, '2026-12-25');
+    if (to === 'leave') { assert.equal(p, null); continue; }
+    if (to === 'ask') {
+      assert.equal(p.toId, null);
+      assert.throws(() => B.settleLeftover(s, 5000, '2026-12-25'), /Choose which envelope/);
+      assert.throws(() => B.settleLeftover(s, 5000, '2026-12-25', 'env-spending'), /Choose which envelope/);
+      B.settleLeftover(s, 5000, '2026-12-25', 'env-fun');
+      assert.equal(bal(s, 'fun'), 5000);
+    } else {
+      B.settleLeftover(s, 5000, '2026-12-25');
+      assert.equal(bal(s, to), 5000);
+    }
+    assert.equal(total(s), 5000);
+    B.voidGroup(s, B.lastLeftover(s, '2026-12-25').groupId);
+    assert.equal(bal(s, 'spending'), 5000);
+    B.checkState(s);
+  }
+});
+
+test('leftover: the choice can be changed for one move, and an archived choice falls back to asking', () => {
+  const s = resetBudget(5000, { envelopes: pick('spending', 'savings', 'fun'), reset: { to: 'savings' } });
+  B.settleLeftover(s, 1000, '2026-12-25', 'env-fun');
+  assert.equal(bal(s, 'fun'), 1000);
+  B.archiveEnvelope(s, 'env-savings');
+  assert.equal(B.pendingLeftover(s, '2027-01-01').toId, null);
+  assert.throws(() => B.settleLeftover(s, 1000, '2027-01-01'), /Choose which envelope/);
+  B.checkState(s);
+});
+
+test('leftover: switching from "leave it" never sweeps earlier periods', () => {
+  const s = resetBudget(5000, { reset: { to: 'leave' } });
+  B.setLeftoverTo(s, 'ask', '2027-01-20');
+  assert.equal(B.pendingLeftover(s, '2027-01-20'), null);
+  assert.equal(B.pendingLeftover(s, '2027-01-22').leftoverCents, 5000);
+  assert.throws(() => B.setLeftoverTo(s, 'env-nope', '2027-01-22'), B.BudgetError);
+});
+
+test('leftover: one envelope only, or no cushion, never breaks', () => {
+  const one = resetBudget(5000, { envelopes: pick('spending') });
+  assert.equal(one.settings.reset.to, 'ask');
+  assert.equal(B.leftoverChoices(one).length, 0);
+  B.settleLeftover(one, 0, '2026-12-25');
+  assert.equal(bal(one, 'spending'), 5000);
+  const noCushion = resetBudget(5000, { envelopes: pick('spending', 'food'), reset: {} });
+  assert.deepEqual(B.leftoverChoices(noCushion).map((e) => e.id), ['env-food']);
+});
+
+test('leftover: only the Full example picks a destination', () => {
+  assert.deepEqual(Object.values(PRESETS).map((p) => p.resetTo), [undefined, undefined, 'cushion']);
+  assert.equal(newBudget(DAY, { envelopes: pick('spending', 'cushion'), features: ALL }).settings.reset.to, 'ask');
+});
+
+// ---------- Budget periods ----------
+
+const SCHEDULES = {
+  weekly: [{ frequency: 'weekly', weekday: 5 }, '2026-12-18', '2026-12-24'],
+  biweekly: [{ frequency: 'biweekly', anchor: '2026-12-04' }, '2026-12-18', '2026-12-31'],
+  semimonthly: [{ frequency: 'semimonthly', days: [15, 1] }, '2026-12-15', '2026-12-31'],
+  monthly: [{ frequency: 'monthly', days: [10] }, '2026-12-10', '2027-01-09'],
+};
+
+test('periods: every schedule covers each day once, with no gaps', () => {
+  const more = [[{ frequency: 'monthly', days: [31] }], [{ frequency: 'semimonthly', days: [30, 31] }], [{ frequency: 'biweekly', anchor: '2030-05-06' }]];
+  for (const [schedule] of [...Object.values(SCHEDULES), ...more]) {
+    for (let startsOn = 0; startsOn < 7; startsOn++) {
+      let p = periodOf(schedule, startsOn, '2026-01-01');
+      for (let d = '2026-01-01'; d < '2028-04-01'; d = addDays(d, 1)) {
+        const now = periodOf(schedule, startsOn, d);
+        assert.ok(now.start <= d && d <= now.end);
+        if (now.start !== p.start) { assert.equal(now.start, addDays(p.end, 1)); p = now; }
+        assert.deepEqual(now, p);
+      }
+    }
+  }
+});
+
+test('periods: leftovers follow each pay schedule, and pay after the end is not leftover', () => {
+  for (const [name, [paySchedule, start, end]] of Object.entries(SCHEDULES)) {
+    const s = resetBudget(0, { features: ALL, paySchedule, leftoverKey: 'spending' });
+    assert.deepEqual(B.budgetPeriod(s, DAY), { start, end }, name);
+    put(s, 'spending', 5000, DAY);
+    assert.equal(B.pendingLeftover(s, end), null, name);
+    const next = addDays(end, 1);
+    B.savePayday(s, { payCents: 28000, date: next, today: next });
+    const p = B.pendingLeftover(s, next);
+    assert.deepEqual([p.period, p.leftoverCents, p.latePayCents], [{ start, end }, 5000, 0], name);
+    B.settleLeftover(s, 5000, next);
+    assert.deepEqual([bal(s, 'spending'), s.history.at(-1).date, s.history.at(-1).note], [28000, end, 'Weekly leftover'], name);
+    assert.equal(B.pendingLeftover(s, next), null);
+  }
+});
+
+test('periods: pay in the last days of a period is pointed out', () => {
+  const s = resetBudget(1000, { features: ALL, paySchedule: SCHEDULES.monthly[0], leftoverKey: 'spending' });
+  B.savePayday(s, { payCents: 28000, date: '2027-01-08', today: '2027-01-08' });
+  const p = B.pendingLeftover(s, '2027-01-10');
+  assert.deepEqual([p.leftoverCents, p.latePayCents], [29000, 28000]);
+});
+
+test('periods: changing the schedule never sweeps an earlier period, saving the same one keeps the question', () => {
+  const s = resetBudget();
+  B.setPaySchedule(s, structuredClone(s.settings.paySchedule), '2026-12-25');
+  assert.ok(B.pendingLeftover(s, '2026-12-25'));
+  B.setPaySchedule(s, SCHEDULES.monthly[0], '2026-12-25');
+  assert.equal(B.pendingLeftover(s, '2027-01-09'), null);
+  assert.ok(B.pendingLeftover(s, '2027-01-10'));
+});
+
+// ---------- An envelope for each purchase ----------
+
+test('purchases: each one picks its envelope, starting on the last one used', () => {
+  const s = newBudget(DAY, { envelopes: pick('savings', 'spending', 'food') });
+  assert.equal(B.defaultPurchaseEnvelope(s), 'env-spending');
+  const buy = (envelopeId, amountCents) => B.addPurchase(s, { envelopeId, amountCents, date: DAY, note: 'Detailed note', categoryId: 'cat-food', today: DAY });
+  const first = buy('env-food', 700);
+  assert.deepEqual([bal(s, 'food'), bal(s, 'spending')], [-700, 0]);
+  assert.equal(B.defaultPurchaseEnvelope(s), 'env-food');
+  buy('env-savings', 300);
+  assert.equal(B.findPurchases(s, { envelopeId: 'env-food' }).length, 1);
+  assert.equal(B.findPurchases(s, { envelopeId: 'env-savings', categoryId: 'cat-gas' }).length, 0);
+  assert.throws(() => buy('env-nope', 100), /Choose which envelope/);
+
+  const edit = (changes) => B.editEntry(s, first.id, { amountCents: 700, date: DAY, note: 'Detailed note', categoryId: 'cat-food', today: DAY, ...changes });
+  edit({ envelopeId: 'env-spending', amountCents: 900 });
+  assert.deepEqual([bal(s, 'food'), bal(s, 'spending'), first.edits[0].envelopeId], [0, -900, 'env-food']);
+  edit({ amountCents: 900 }); // no envelope given: it stays
+  assert.equal(first.envelopeId, 'env-spending');
+  B.archiveEnvelope(s, 'env-food');
+  assert.throws(() => edit({ envelopeId: 'env-food' }), /Choose which envelope/);
+  B.voidEntry(s, first.id);
+  assert.equal(bal(s, 'spending'), 0);
+  B.checkState(s);
+});
+
+test('purchases: a default never points at an archived envelope', () => {
+  const s = newBudget(DAY, { envelopes: pick('savings', 'food') });
+  assert.equal(B.defaultPurchaseEnvelope(s), 'env-savings');
+  const x = B.addPurchase(s, { envelopeId: 'env-food', amountCents: 100, date: DAY, note: 'x', categoryId: 'cat-food', today: DAY });
+  put(s, 'food', 100, DAY);
+  B.archiveEnvelope(s, 'env-food');
+  assert.equal(B.defaultPurchaseEnvelope(s), 'env-savings');
+  assert.throws(() => B.editEntry(s, x.id, { envelopeId: 'env-savings', amountCents: 100, date: DAY, note: 'x', categoryId: 'cat-food', today: DAY }), /Bring Food back/);
 });
 
 // ---------- Optional features ----------
@@ -589,7 +737,8 @@ test('upgrade: data saved by version 1 keeps every cent and setting', () => {
   old.settings = { spendingEnvelopeId: 'env-spending', weekStartsOn: 2, paydayWeekday: 2, lastBackupAt: null };
   old.envelopes.forEach((e) => { delete e.cushion; });
   const s = B.readState(JSON.stringify(old));
-  assert.equal(s.schemaVersion, 3);
+  assert.equal(s.schemaVersion, 4);
+  assert.equal(s.settings.reset.to, 'ask');
   assert.equal(B.hasFeature(s, 'reset'), false); // an update never switches this on
   assert.deepEqual(s.history, now.history);
   assert.deepEqual(s.envelopes, now.envelopes);
@@ -603,6 +752,25 @@ test('upgrade: data saved by version 1 keeps every cent and setting', () => {
   assert.deepEqual(B.readState(JSON.stringify(two)).envelopes, now.envelopes);
   assert.equal(B.upgrade(s), s); // doing it again changes nothing
   assert.throws(() => B.upgrade({ ...now, schemaVersion: 99 }), /newer version/);
+});
+
+test('upgrade: version 3 keeps balances, and leftovers keep going to the cushion only if they did before', () => {
+  const now = JSON.parse(JSON.stringify(sampleState(DAY)));
+  const three = (change = () => {}) => {
+    const old = structuredClone(now);
+    old.schemaVersion = 3;
+    delete old.settings.appearance;
+    delete old.settings.reset.to;
+    change(old);
+    return B.readState(JSON.stringify(old));
+  };
+  const cushion = now.envelopes.find((e) => e.cushion).id;
+  const off = three();
+  assert.deepEqual([off.history, off.envelopes, off.scheduledPayouts], [now.history, now.envelopes, now.scheduledPayouts]);
+  assert.equal(off.settings.reset.to, 'ask');
+  assert.deepEqual(off.settings.appearance, defaultLook());
+  assert.equal(three((x) => { x.settings.features.reset = true; }).settings.reset.to, cushion);
+  assert.equal(three((x) => { x.settings.features.reset = true; x.settings.spendingEnvelopeId = cushion; }).settings.reset.to, 'ask');
 });
 
 test('saved data: damaged data is refused', () => {
@@ -620,4 +788,8 @@ test('saved data: damaged data is refused', () => {
   broken((x) => { x.history[0].envelopeId = 'nope'; });
   broken((x) => { delete x.categories; });
   broken((x) => { x.schemaVersion = 99; });
+  broken((x) => { x.settings.reset.to = 'env-nope'; });
+  broken((x) => { x.settings.appearance.accent = 'red;} body{'; });
+  broken((x) => { x.settings.appearance.dim = 500; });
+  broken((x) => { delete x.settings.appearance; });
 });

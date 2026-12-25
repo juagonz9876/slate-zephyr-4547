@@ -74,7 +74,7 @@ test('backup: unencrypted, foreign or weakened files are refused', () => {
 });
 
 test('passcode: needs 6 digits and can’t be the obvious ones', async () => {
-  for (const bad of ['', '12345', '48159', 'abcdef', '48 1592', '111111', '123456', '987654']) assert.ok(passcodeProblem(bad), bad);
+  for (const bad of ['', '12345', '48159', 'abcdef', '48 1592', '111111', '123456', '765432']) assert.ok(passcodeProblem(bad), bad);
   for (const good of ['481592', RIGHT]) assert.equal(passcodeProblem(good), null);
   await assert.rejects(createKey('12345'), BudgetError);
 });

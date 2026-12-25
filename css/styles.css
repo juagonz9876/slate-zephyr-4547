@@ -1,6 +1,8 @@
+/* These are the default look and the lock screen. theme.js replaces them while the budget is open. */
 :root {
   color-scheme: dark;
-  --bg: #12141c;
+  --page: #12141c;
+  --field: #12141c;      /* inside inputs */
   --card: #1c1f2a;
   --raised: #282c3a;
   --line: #343949;
@@ -8,6 +10,11 @@
   --muted: #a9adba;
   --paper: #f3e6cd;      /* kraft-envelope cream, used for the main action */
   --ink: #221c10;
+  --link: #f3e6cd;       /* the accent as text */
+  --notice: #3a3222;
+  --alert: #46262a;
+  --track: rgb(0 0 0 / .35);
+  --dim: 0.3;
   --good: #5fd3a0;
   --bad: #ff8f85;
   --radius: 18px;
@@ -15,10 +22,17 @@
   --kb: 0px;             /* keyboard height, set by app.js */
 }
 * { box-sizing: border-box; margin: 0; }
-html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+:root.light { color-scheme: light; }
+html { -webkit-text-size-adjust: 100%; background: var(--field); }
+/* The page color, gradient or photo. It stays still while the page scrolls. */
+#backdrop { position: fixed; inset: 0; z-index: -1; background: var(--page); }
+#backdrop.photo { background-size: cover; background-position: center; }
+#backdrop.photo::after { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / var(--dim)); }
+/* The iPhone clock is always white, so it gets a dark strip when the page may be light. */
+.light body::before, .backed body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top); background: #12141c; z-index: 6; }
 body {
   font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  color: var(--text); background: var(--bg); -webkit-tap-highlight-color: transparent;
+  color: var(--text); -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
 main {
@@ -41,31 +55,31 @@ h3 { font-size: 17px; }
 /* Buttons and inputs: 48px or taller. 16px+ text stops iPhone zooming in on focus. */
 button, input, select, textarea { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; touch-action: manipulation; }
-:focus-visible { outline: 3px solid var(--paper); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .btn {
   display: block; width: 100%; min-height: 52px; padding: 12px 18px; border-radius: 14px;
   background: var(--raised); font-weight: 600; text-align: center;
 }
 .btn:active { filter: brightness(1.2); }
-.btn.main { background: var(--paper); color: var(--ink); }
+.btn.main { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1px var(--link); }
 .btn.danger { color: var(--bad); }
 .btn:disabled { opacity: .45; }
 .pair { display: flex; gap: 10px; }
 .pair > * { flex: 1; min-width: 0; }
-.link { min-height: 44px; padding: 8px 0; color: var(--paper); font-weight: 600; }
+.link { min-height: 44px; padding: 8px 0; color: var(--link); font-weight: 600; }
 
 .field { display: block; }
 .field > span, legend { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; padding: 0; }
 .field > small { display: block; margin-top: 6px; color: var(--muted); font-size: 14px; }
 input:not([type=checkbox]):not([type=radio]), select {
   width: 100%; min-width: 0; min-height: 52px; padding: 12px 14px; border-radius: 14px;
-  border: 1px solid var(--line); background: var(--bg); appearance: none; -webkit-appearance: none;
+  border: 1px solid var(--line); background-color: var(--field); appearance: none; -webkit-appearance: none;
 }
 input[type=date] { text-align: left; }
 input::-webkit-date-and-time-value { text-align: left; }
 select {
   padding-right: 38px; background-repeat: no-repeat; background-position: right 14px center;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23a9adba' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23858b99' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E");
 }
 input.money { font-size: 34px; font-weight: 700; min-height: 68px; font-variant-numeric: tabular-nums; }
 .error { color: var(--bad); font-weight: 600; }
@@ -78,8 +92,8 @@ fieldset { border: 0; padding: 0; min-width: 0; }
 /* Cards and rows */
 .card { background: var(--card); border-radius: var(--radius); padding: 16px; }
 .card + .card { margin-top: 12px; }
-.notice { background: #3a3222; border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
-.notice.alert { background: #46262a; }
+.notice { background: var(--notice); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+.notice.alert { background: var(--alert); }
 .rows { background: var(--card); border-radius: var(--radius); overflow: hidden; list-style: none; padding: 0; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 16px; text-align: left; }
@@ -113,7 +127,7 @@ button.row:active { background: var(--raised); }
 .envelope .emoji { position: absolute; top: 5px; left: 0; right: 0; text-align: center; font-size: 20px; }
 .envelope .name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .envelope .amount { font-size: 23px; font-weight: 700; letter-spacing: -.02em; }
-.meter { height: 6px; border-radius: 3px; background: rgb(0 0 0 / .35); margin-top: 8px; overflow: hidden; }
+.meter { height: 6px; border-radius: 3px; background: var(--track); margin-top: 8px; overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
 
 /* Weekly breakdown */
@@ -122,10 +136,10 @@ button.row:active { background: var(--raised); }
 
 /* Icon and color pickers */
 .picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; }
-.picker label { position: relative; height: 48px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; background: var(--bg); border: 2px solid transparent; }
+.picker label { position: relative; height: 48px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; background: var(--field); border: 2px solid transparent; }
 .picker input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; }
-.picker label:has(:checked) { border-color: var(--paper); }
-.picker label:has(:focus-visible) { outline: 3px solid var(--paper); outline-offset: 2px; }
+.picker label:has(:checked) { border-color: var(--link); }
+.picker label:has(:focus-visible) { outline: 3px solid var(--link); outline-offset: 2px; }
 .picker .swatch { width: 28px; height: 28px; border-radius: 50%; background: var(--c); }
 .move { width: 44px; height: 48px; font-size: 18px; color: var(--muted); }
 .move:disabled { opacity: .25; }
@@ -138,7 +152,7 @@ nav {
 }
 nav button { flex: 1; max-width: 140px; height: var(--tabbar); font-size: 12px; font-weight: 600; color: var(--muted); }
 nav button svg { display: block; margin: 0 auto 3px; width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-nav button[aria-current] { color: var(--paper); }
+nav button[aria-current] { color: var(--link); }
 
 /* Slide-up sheet */
 dialog {
@@ -164,7 +178,7 @@ dialog h2 { margin: 0; }
 }
 
 /* Hides amounts in the app switcher, and the tabs while locked */
-.covered main, .covered dialog { visibility: hidden; }
+.covered main, .covered dialog, .covered #backdrop { visibility: hidden; }
 nav:empty { display: none; }
 [hidden] { display: none !important; }
 .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -172,3 +186,21 @@ nav:empty { display: none; }
 .presets [aria-pressed=true] { background: var(--paper); color: var(--ink); }
 .tick { width: 26px; height: 26px; flex: none; accent-color: var(--paper); }
 .pair { align-items: flex-end; }
+
+/* Appearance */
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.themes .btn { padding: 8px 6px 10px; font-size: 15px; }
+.themes [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--link); }
+.swatches { display: grid; place-items: center; height: 44px; margin-bottom: 6px; border-radius: 9px; border: 1px solid var(--line); }
+.swatches i { width: 18px; height: 18px; border-radius: 50%; }
+input[type=color] { padding: 6px !important; }
+input[type=range] { padding: 0 !important; border: 0 !important; background: none !important; appearance: auto !important; -webkit-appearance: auto !important; accent-color: var(--link); }
+
+/* On a photo or a clashing color, text that would sit straight on the page gets a solid panel. */
+.backed main > :is(h1, h2, p, .link) { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
+.backed main > .link { display: block; margin-bottom: 10px; }
+.backed main > .hero { padding: 16px; margin-bottom: 16px; border-radius: var(--radius); background: var(--card); }
+.backed main > .center { margin-left: auto; margin-right: auto; }
+.backed main > div > :is(h2, p) { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
+.backed main > .card > :is(h2, p) { width: auto; padding: 0; background: none; }
+.backed main > form > :is(h1, h2, h3, p, .field, .check, .stack, fieldset) { padding: 12px 14px; border-radius: 14px; background: var(--card); }

@@ -92,6 +92,23 @@ export function nextPayday(s, today) {
   return [month, nextMonth(month)].flatMap((m) => s.days.map((d) => dayIn(m, d))).sort().find((d) => d >= today);
 }
 
+/**
+ * The budget period containing a date. It is as long as the time between paydays.
+ * Weekly and two-week periods start on the budget-week start day. Monthly and twice-a-month ones start on payday.
+ */
+export function periodOf(s, startsOn, iso) {
+  if (s.frequency === 'weekly') return weekOf(iso, startsOn);
+  if (s.frequency === 'biweekly') {
+    const first = weekOf(s.anchor, startsOn).start; // the week that has a payday in it
+    const since = Math.round((toUTC(iso) - toUTC(first)) / DAY_MS);
+    const start = addDays(iso, -(((since % 14) + 14) % 14));
+    return { start, end: addDays(start, 13) };
+  }
+  const month = monthOf(iso);
+  const start = [previousMonth(month), month].flatMap((m) => s.days.map((d) => dayIn(m, d))).sort().findLast((d) => d <= iso);
+  return { start, end: addDays(nextPayday(s, addDays(iso, 1)), -1) };
+}
+
 export function describeSchedule(s) {
   if (s.frequency === 'weekly') return `every ${WEEKDAYS[s.weekday]}`;
   if (s.frequency === 'biweekly') return `every other ${WEEKDAYS[weekday(s.anchor)]}`;

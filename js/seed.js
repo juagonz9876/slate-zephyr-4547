@@ -1,6 +1,7 @@
 // What a new budget starts with. Nobody's real amounts belong here: they are typed on the phone during setup.
 
 import { BudgetError, SCHEMA_VERSION, newCushion, newId, savePayout, startReset } from './engine.js';
+import { defaultLook } from './theme.js';
 
 export const COLORS = ['#5b9dff', '#35c08a', '#f2a03d', '#b48cff', '#ff7a6b', '#3fc4d6', '#f06fae', '#c3cf4a', '#a8b0bd', '#e0b15c'];
 export const ICONS = ['💼', '🌱', '🏠', '🛟', '⚡️', '🎯', '🚗', '🎮', '🎁', '✈️', '🎓', '🩺', '🐶', '👕', '📱', '🍔', '🏋️', '💡', '🧾', '⭐️', '⛽️', '🎉', '🚨'];
@@ -29,6 +30,7 @@ export const PRESETS = {
     envelopes: ['savings', 'spending', 'business', 'cushion', 'bills'],
     features: ['payday', 'payouts', 'weekly', 'reset'],
     overflowKey: 'business',
+    resetTo: 'cushion',
     payoutName: 'Rent',
   },
 };
@@ -38,11 +40,12 @@ export const PRESETS = {
  * envelopes: [{ key, payCents, stopCents }] for suggested ones; own ones also have name, color and targetCents
  * features:  any of 'payday', 'payouts', 'weekly', 'reset'
  * leftoverKey gets what is left of each paycheck. overflowKey gets the extra when an envelope is full.
+ * reset: { mode, amountCents, to } where `to` is an envelope key, 'ask' or 'leave'
  * payout: { name, amountCents, dayOfMonth, envelopeKey } or null
  */
 export function newBudget(today, {
   envelopes: picked = [], features = [], leftoverKey = 'spending', overflowKey = '', payout = null,
-  paySchedule = { frequency: 'weekly', weekday: 5 }, weekStartsOn = 0, reset = { mode: 'all', amountCents: 0 },
+  paySchedule = { frequency: 'weekly', weekday: 5 }, weekStartsOn = 0, reset = {},
 } = {}) {
   if (!picked.length) throw new BudgetError('Pick at least one envelope, or add your own.');
   const ids = Object.fromEntries(picked.map(({ key }) => [key, SUGGESTED[key] ? `env-${key}` : newId('env')]));
@@ -77,7 +80,11 @@ export function newBudget(today, {
       weekStartsOn,
       paySchedule,
       features: { payday: on('payday'), payouts: on('payouts'), weekly: on('weekly'), reset: on('weekly') && on('reset') },
-      reset: { ...reset, handledWeek: null },
+      reset: {
+        mode: reset.mode ?? 'all', amountCents: reset.amountCents ?? 0,
+        to: reset.to === 'leave' ? 'leave' : (reset.to !== 'spending' && ids[reset.to]) || 'ask', handledWeek: null,
+      },
+      appearance: defaultLook(),
       lastBackupAt: null,
     },
   };

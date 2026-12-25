@@ -2,9 +2,10 @@
 // Functions change the `state` they are given; the app always passes a copy and then saves it.
 
 import { MAX_CENTS } from './money.js';
-import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, previousMonth, weekOf } from './dates.js';
+import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, periodOf, previousMonth } from './dates.js';
+import { MAX_DIM, MODES, defaultLook } from './theme.js';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -73,20 +74,31 @@ export function withdraw(state, { envelopeId, amountCents, date, note = '', toda
   return addEntry(state, { envelopeId, amountCents: -amountCents, date, type: 'withdrawal', note, source: 'manual' });
 }
 
-export function addPurchase(state, { amountCents, date, note = '', categoryId, today }) {
+/** Which envelope a new purchase starts on: the last one used, then the main spending one, then the first. */
+export function defaultPurchaseEnvelope(state) {
+  const active = activeEnvelopes(state);
+  const usable = (id) => active.some((e) => e.id === id);
+  const last = state.history.findLast((h) => h.type === 'purchase' && !h.voided && usable(h.envelopeId))?.envelopeId;
+  const main = state.settings.spendingEnvelopeId;
+  return last ?? (usable(main) ? main : active[0]?.id ?? null);
+}
+
+const needActive = (state, id) => activeEnvelopes(state).some((e) => e.id === id) || fail('Choose which envelope it comes out of.');
+
+export function addPurchase(state, { envelopeId = defaultPurchaseEnvelope(state), amountCents, date, note = '', categoryId, today }) {
   needPositive(amountCents);
   notFuture(date, today);
-  if (!state.settings.spendingEnvelopeId) fail('First choose which envelope purchases come out of.');
+  needActive(state, envelopeId);
   if (!note.trim()) fail('Add a short note about what it went toward.');
   if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
   return addEntry(state, {
-    envelopeId: state.settings.spendingEnvelopeId, amountCents: -amountCents, date,
+    envelopeId, amountCents: -amountCents, date,
     type: 'purchase', note, source: 'spending log', categoryId,
   });
 }
 
-/** Changes an entry, fixes the balance to match, and remembers what it said before. */
-export function editEntry(state, entryId, { amountCents, date, note, categoryId, today }) {
+/** Changes an entry, fixes the balances to match, and remembers what it said before. Only purchases can change envelope. */
+export function editEntry(state, entryId, { amountCents, date, note, categoryId, envelopeId, today }) {
   const entry = state.history.find((h) => h.id === entryId) ?? fail('That entry no longer exists.');
   if (entry.voided) fail('A canceled entry can’t be edited.');
   if (entry.type === 'leftover') fail('A weekly leftover can’t be edited. Undo it instead.');
@@ -98,11 +110,21 @@ export function editEntry(state, entryId, { amountCents, date, note, categoryId,
   if (entry.type === 'purchase' && !state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
   const signed = entry.amountCents < 0 ? -amountCents : amountCents;
   const next = { amountCents: signed, date, note: note.trim() };
-  if (entry.type === 'purchase') next.categoryId = categoryId;
+  if (entry.type === 'purchase') {
+    next.categoryId = categoryId;
+    next.envelopeId = envelopeId ?? entry.envelopeId;
+    if (next.envelopeId !== entry.envelopeId) {
+      needActive(state, next.envelopeId);
+      const from = getEnvelope(state, entry.envelopeId);
+      if (from.archived) fail(`Bring ${from.name} back in Settings before moving this purchase, so its money stays in view.`);
+    }
+  }
   if (Object.keys(next).every((k) => entry[k] === next[k])) return entry;
   rememberBefore(entry);
-  getEnvelope(state, entry.envelopeId).balanceCents += signed - entry.amountCents;
-  return Object.assign(entry, next);
+  getEnvelope(state, entry.envelopeId).balanceCents -= entry.amountCents;
+  Object.assign(entry, next);
+  getEnvelope(state, entry.envelopeId).balanceCents += signed;
+  return entry;
 }
 
 /** Cancels an entry. It stays in history at $0.00 so the record is honest. */
@@ -128,8 +150,8 @@ export function voidGroup(state, groupId) {
 }
 
 function rememberBefore(entry) {
-  const { amountCents, date, note, categoryId } = entry;
-  entry.edits = [...(entry.edits ?? []), { at: new Date().toISOString(), amountCents, date, note, categoryId }];
+  const { amountCents, date, note, categoryId, envelopeId } = entry;
+  entry.edits = [...(entry.edits ?? []), { at: new Date().toISOString(), amountCents, date, note, categoryId, envelopeId }];
   entry.edited = true;
 }
 
@@ -298,7 +320,7 @@ export function setFeature(state, name, on, today) {
   if (name !== 'cushion') {
     const { features } = state.settings;
     features[name] = on;
-    if (name === 'weekly' && !on) features.reset = false; // the reset needs budget weeks
+    if (name === 'weekly' && !on) features.reset = false; // leftovers need budget periods
     if (name === 'reset' && on) {
       features.weekly = true;
       startReset(state, today);
@@ -317,14 +339,17 @@ export const newCushion = () => ({
   withdrawalNeeds: 'reason', rule: { type: 'ask' }, cushion: true, balanceCents: 0, archived: false,
 });
 
-// ---------- Weekly reset ----------
-// When a budget week ends, the app offers to move unspent money into the cushion. It never moves money by itself.
+// ---------- Budget periods and leftover money ----------
+// When a budget period ends, the app offers to move what is left in the main spending envelope. It never moves money by itself.
+// settings.reset.to is where: an envelope id, 'ask' (choose each time) or 'leave' (don't offer).
 
-const weekStart = (state, today) => weekOf(today, state.settings.weekStartsOn).start;
+/** The budget period containing a date: a week, two weeks, half a month or a month, matching the pay schedule. */
+export const budgetPeriod = (state, date) => periodOf(state.settings.paySchedule, state.settings.weekStartsOn, date);
+const periodStart = (state, today) => budgetPeriod(state, today).start;
 
-/** Counts weeks from now on, so turning the reset on never sweeps an earlier week. */
+/** Counts periods from now on, so turning this on or changing dates never sweeps an earlier period. */
 export function startReset(state, today) {
-  state.settings.reset.handledWeek = weekStart(state, today);
+  state.settings.reset.handledWeek = periodStart(state, today);
 }
 
 export function setWeekStart(state, day, today) {
@@ -337,61 +362,83 @@ export function setReset(state, { mode, amountCents }) {
   Object.assign(state.settings.reset, { mode, amountCents: mode === 'fixed' ? amountCents : 0 });
 }
 
+export function setLeftoverTo(state, to, today) {
+  const { reset } = state.settings;
+  if (!['ask', 'leave'].includes(to) && !activeEnvelopes(state).some((e) => e.id === to)) fail('That envelope no longer exists.');
+  if (reset.to === 'leave' && to !== 'leave') startReset(state, today);
+  reset.to = to;
+}
+
+/** Envelopes leftover money can go to. */
+export const leftoverChoices = (state) => activeEnvelopes(state).filter((e) => e.id !== state.settings.spendingEnvelopeId);
+
 /**
- * The finished week waiting for an answer, or null. Several missed weeks count as one.
- * fromId or toId is null when there is no spending envelope or no cushion, so nothing can move.
+ * The finished period waiting for an answer, or null. Several missed periods count as one.
+ * fromId is null without a main spending envelope. toId is null until someone chooses. Either way nothing moves.
+ * latePayCents is pay that arrived in the period's last days, which may be meant for the next one.
  */
-export function weeklyLeftover(state, today) {
+export function pendingLeftover(state, today) {
   const { reset, spendingEnvelopeId: fromId } = state.settings;
-  const current = weekStart(state, today);
-  if (!hasFeature(state, 'reset') || current <= reset.handledWeek) return null;
-  const end = addDays(current, -1);
-  // Money that arrived after the week ended, such as a new paycheck, is not leftover.
+  const current = periodStart(state, today);
+  if (!hasFeature(state, 'reset') || reset.to === 'leave' || current <= reset.handledWeek) return null;
+  const period = budgetPeriod(state, addDays(current, -1));
+  const { end } = period;
+  // Money that arrived after the period ended, such as a new paycheck, is not leftover.
   const leftoverCents = fromId ? Math.max(0, Math.min(balanceOn(state, fromId, end), getEnvelope(state, fromId).balanceCents)) : 0;
+  const latePayCents = state.history.reduce((sum, h) => (h.type === 'payday' && h.envelopeId === fromId
+    && h.date > addDays(end, -4) && h.date <= end ? sum + h.amountCents : sum), 0);
   return {
-    week: { start: addDays(current, -7), end },
+    period,
     fromId,
-    toId: activeEnvelopes(state).find((e) => e.cushion && e.id !== fromId)?.id ?? null,
+    toId: leftoverChoices(state).find((e) => e.id === reset.to)?.id ?? null,
     leftoverCents,
+    latePayCents: Math.min(latePayCents, leftoverCents),
     suggestedCents: reset.mode === 'fixed' ? Math.min(reset.amountCents, leftoverCents) : leftoverCents,
   };
 }
 
-/** Answers the finished week. 0 leaves the money where it is. */
-export function settleLeftover(state, amountCents, today) {
-  const pending = weeklyLeftover(state, today) ?? fail('That week is already taken care of.');
+/** Answers the finished period. 0 leaves the money where it is. */
+export function settleLeftover(state, amountCents, today, chosenId = null) {
+  const pending = pendingLeftover(state, today) ?? fail('That is already taken care of.');
+  const toId = chosenId || pending.toId;
   if (!isCents(amountCents) || amountCents < 0) fail('That amount is not valid.');
   if (amountCents > pending.leftoverCents) fail('That is more than what was left over.');
-  if (amountCents && !pending.toId) fail('Turn on Money Cushion first.');
+  if (amountCents && !leftoverChoices(state).some((e) => e.id === toId)) fail('Choose which envelope it goes to.');
   startReset(state, today);
   if (!amountCents) return null;
   const groupId = newId('week');
   const move = (envelopeId, cents) => addEntry(state, {
-    envelopeId, amountCents: cents, date: pending.week.end, type: 'leftover', note: 'Weekly leftover', source: 'weekly reset', groupId,
+    envelopeId, amountCents: cents, date: pending.period.end, type: 'leftover', note: 'Weekly leftover', source: 'weekly reset', groupId,
   });
   move(pending.fromId, -amountCents);
-  move(pending.toId, amountCents);
+  move(toId, amountCents);
   return groupId;
 }
 
-/** Last week's move, if there was one, so it can be undone easily. */
+/** The last period's move, if there was one, so it can be undone easily. */
 export const lastLeftover = (state, today) => state.history.find((h) => h.type === 'leftover' && !h.voided
-  && h.amountCents > 0 && h.date === addDays(weekStart(state, today), -1)) ?? null;
+  && h.amountCents > 0 && h.date === addDays(periodStart(state, today), -1)) ?? null;
 
-export function setPaySchedule(state, schedule) {
-  if (!isSchedule(schedule)) {
-    fail(schedule.frequency === 'biweekly' ? 'Pick the date of one of your paydays.' : 'Pick days from 1 to 31. Twice a month needs two different days.');
-  }
+export function checkSchedule(schedule) {
+  if (isSchedule(schedule)) return;
+  fail(schedule.frequency === 'biweekly' ? 'Pick a date to count the two weeks from.' : 'Pick days from 1 to 31. Twice a month needs two different days.');
+}
+
+export function setPaySchedule(state, schedule, today) {
+  checkSchedule(schedule);
+  if (JSON.stringify(schedule) === JSON.stringify(state.settings.paySchedule)) return; // keeps a waiting question
   state.settings.paySchedule = schedule;
+  startReset(state, today);
 }
 
 // ---------- Spending summary ----------
 
-export function findPurchases(state, { search = '', week = null, categoryId = '' } = {}) {
+export function findPurchases(state, { search = '', period = null, categoryId = '', envelopeId = '' } = {}) {
   const needle = search.trim().toLowerCase();
   return sortedHistory(state, (h) => h.type === 'purchase'
     && (!needle || h.note.toLowerCase().includes(needle))
-    && (!week || (h.date >= week.start && h.date <= week.end))
+    && (!period || (h.date >= period.start && h.date <= period.end))
+    && (!envelopeId || h.envelopeId === envelopeId)
     && (!categoryId || h.categoryId === categoryId));
 }
 
@@ -408,6 +455,18 @@ export function summarize(state, purchases) {
 // ---------- Settings ----------
 
 const COLOR = /^#[0-9a-f]{6}$/i;
+
+const lookIsValid = (a) => typeof a?.theme === 'string' && Object.hasOwn(MODES, a.mode)
+  && [a.background, a.accent].every((c) => c === null || (typeof c === 'string' && COLOR.test(c)))
+  && typeof a.photo === 'boolean' && typeof a.backupPhoto === 'boolean'
+  && Number.isInteger(a.dim) && a.dim >= 0 && a.dim <= MAX_DIM;
+
+/** Changes how the app looks. Money is never touched. */
+export function setLook(state, changes) {
+  const next = { ...state.settings.appearance, ...changes };
+  if (!lookIsValid(next)) fail('That look is not available.');
+  state.settings.appearance = next;
+}
 
 function checkEnvelope(state, env) {
   if (!env.name.trim()) fail('Give the envelope a name.');
@@ -454,7 +513,7 @@ export function moveEnvelope(state, id, direction) {
 export function archiveEnvelope(state, id) {
   const env = getEnvelope(state, id);
   if (env.balanceCents !== 0) fail('Bring the balance to $0.00 before archiving, so no money disappears from view.');
-  if (state.settings.spendingEnvelopeId === id) fail('Purchases come out of this envelope. Choose another one in Settings first.');
+  if (state.settings.spendingEnvelopeId === id) fail('This is your main spending envelope. Choose another one in Settings first.');
   const { payday, payouts } = state.settings.features;
   if (payday && env.rule?.type === 'remainder') fail('This envelope gets everything left over on payday. Change its payday rule first.');
   if (payouts && state.scheduledPayouts.some((p) => p.envelopeId === id)) fail('A recurring payout comes out of this envelope. Move or delete the payout first.');
@@ -499,6 +558,7 @@ export function upgrade(s) {
   if (s?.schemaVersion > SCHEMA_VERSION) fail('This data came from a newer version of the app. Update the app first.');
   if (s?.schemaVersion === 1) s = from1to2(s);
   if (s?.schemaVersion === 2) s = from2to3(s);
+  if (s?.schemaVersion === 3) s = from3to4(s);
   return s;
 }
 
@@ -526,6 +586,21 @@ function from2to3(s) {
       ...s.settings,
       features: { ...s.settings.features, reset: false },
       reset: { mode: 'all', amountCents: 0, handledWeek: '2000-01-01' }, // set properly when it is turned on
+    },
+  };
+}
+
+/** Version 4 added a choice of where leftovers go, and appearance. Leftovers that went to the cushion still do. */
+function from3to4(s) {
+  const { settings } = s;
+  const cushion = s.envelopes.find((e) => e.cushion && !e.archived && e.id !== settings.spendingEnvelopeId);
+  return {
+    ...s,
+    schemaVersion: 4,
+    settings: {
+      ...settings,
+      reset: { ...settings.reset, to: (settings.features.reset && cushion?.id) || 'ask' },
+      appearance: defaultLook(),
     },
   };
 }
@@ -575,7 +650,9 @@ export function checkState(s) {
   ok(['payday', 'payouts', 'weekly'].every((f) => typeof s.settings.features?.[f] === 'boolean'), 'features');
   const { reset } = s.settings;
   ok(typeof s.settings.features.reset === 'boolean' && ['all', 'fixed'].includes(reset?.mode)
-    && isCents(reset.amountCents) && reset.amountCents >= 0 && isDate(reset.handledWeek), 'weekly reset');
+    && isCents(reset.amountCents) && reset.amountCents >= 0 && isDate(reset.handledWeek)
+    && (['ask', 'leave'].includes(reset.to) || envIds.has(reset.to)), 'leftover money');
+  ok(lookIsValid(s.settings.appearance), 'appearance');
   ok(isSchedule(s.settings.paySchedule), 'pay schedule');
   const week = s.settings.weekStartsOn;
   ok(Number.isInteger(week) && week >= 0 && week <= 6, 'settings');

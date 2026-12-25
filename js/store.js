@@ -1,5 +1,6 @@
-// Two small IndexedDB records on this device:
+// Small IndexedDB records on this device:
 //   vault     the encrypted data
+//   photo     the encrypted background photo, if there is one
 //   attempts  how many wrong passcodes were tried, and when
 
 const open = () => new Promise((resolve, reject) => {
@@ -18,11 +19,14 @@ export async function read(name) {
   });
 }
 
-export async function write(name, value) {
+export const write = (name, value) => writeAll({ [name]: value });
+
+/** Saves several records together: either all of them are saved or none. */
+export async function writeAll(records) {
   const db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('kv', 'readwrite');
-    tx.objectStore('kv').put(value, name);
+    for (const [name, value] of Object.entries(records)) tx.objectStore('kv').put(value, name);
     tx.objectStore('kv').delete('state'); // unencrypted record from the first prototype
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onabort = () => { db.close(); reject(tx.error); };
