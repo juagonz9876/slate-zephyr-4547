@@ -5,12 +5,12 @@ import * as V from './views.js';
 import * as G from './gate.js';
 import { h } from './html.js';
 import { formatMoney, parseMoney } from './money.js';
-import { showDate, todayISO, weekOf } from './dates.js';
+import { showDate, todayISO, weekOf, weekday } from './dates.js';
 import { read, write } from './store.js';
-import { COLORS, ICONS, newBudget } from './seed.js';
+import { COLORS, ICONS, PRESETS, SUGGESTED, newBudget } from './seed.js';
 import { createKey, openWithKey, openWithPasscode, readBox, seal, waitMs } from './vault.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const IDLE_MS = 2 * 60 * 1000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -87,6 +87,24 @@ function syncForm(root) {
     const field = $(`[name="${name}"]`, root);
     const value = field.type === 'checkbox' ? (field.checked ? 'on' : 'off') : field.value;
     part.hidden = !values.split('|').includes(value);
+  }
+  if ($('#ticks', root)) syncSetup(root);
+}
+
+/** Setup only: menus list just the ticked envelopes, and unticked ones lose their payday boxes. */
+function syncSetup(root) {
+  const picked = [...root.querySelectorAll('[data-envelope]:checked')].map((el) => ({ key: el.value, name: el.dataset.envelope }));
+  for (const menu of root.querySelectorAll('[data-picked]')) {
+    menu.innerHTML = G.pickedOptions(picked, menu.dataset.touched ? menu.value : menu.dataset.prefer, menu.dataset.empty);
+  }
+  const field = (name) => $(`[name="${name}"]`, root);
+  for (const part of root.querySelectorAll('[data-pay]')) {
+    part.hidden = part.dataset.pay === field('leftoverKey').value || !picked.some((p) => p.key === part.dataset.pay);
+  }
+  const week = field('weekStartsOn');
+  if (!week.dataset.touched) { // until it is picked by hand, the week starts on payday
+    const byDay = { weekly: field('payWeekday').value, biweekly: field('payAnchor').value && weekday(field('payAnchor').value) };
+    week.value = (field('payday').checked && byDay[field('frequency').value]) || 0;
   }
 }
 
@@ -218,20 +236,40 @@ function readSchedule(data) {
 }
 
 /** Turns the setup form into a new budget. Anything switched off is ignored, even if it was filled in. */
-function readSetup(data, starter) {
-  const features = Object.keys(G.FEATURES).filter((f) => data.has(f));
+function readSetup(data) {
+  const keys = [...Object.keys(SUGGESTED), ...firstRun.own.map((_, i) => `own${i}`)].filter((key) => data.has(`has-${key}`));
   const cents = (key) => (data.get(key)?.trim() ? amountFrom(data, key) : 0);
-  const answers = { starter, features };
-  if (data.has('weekly')) answers.weekStartsOn = Number(data.get('weekStartsOn'));
-  if (data.has('payday')) Object.assign(answers, { savingsCents: cents('savings'), poolCents: cents('pool'), poolTargetCents: cents('poolTarget') });
-  if (data.has('payouts') && data.has('payoutName')) {
-    const name = data.get('payoutName').trim();
-    const amountCents = cents('payoutAmount');
-    if (name || amountCents) answers.payout = { name, amountCents, dayOfMonth: Number(data.get('payoutDay')), envelopeId: data.get('payoutFrom') };
+  const payday = data.has('payday');
+  const answers = {
+    features: Object.keys(G.FEATURES).filter((f) => data.has(f)),
+    envelopes: keys.map((key) => ({
+      key,
+      ...(key.startsWith('own') ? firstRun.own[key.slice(3)] : {}),
+      ...(payday && key !== data.get('leftoverKey') ? { payCents: cents(`pay-${key}`), stopCents: cents(`stop-${key}`) } : {}),
+    })),
+  };
+  if (payday) {
+    const blank = answers.envelopes.find((e) => e.stopCents && !e.payCents);
+    if (blank) throw new B.BudgetError(`Enter how much ${(SUGGESTED[blank.key] ?? blank).name} gets each payday, or clear its limit.`);
+    Object.assign(answers, { leftoverKey: data.get('leftoverKey'), overflowKey: data.get('overflowKey') });
+  }
+  if (data.has('weekly')) {
+    answers.weekStartsOn = Number(data.get('weekStartsOn'));
+    if (data.has('reset') && data.get('resetMode') === 'fixed') answers.reset = { mode: 'fixed', amountCents: amountFrom(data, 'resetAmount') };
+  }
+  const name = data.get('payoutName').trim();
+  if (data.has('payouts') && (name || data.get('payoutAmount').trim())) {
+    answers.payout = { name, amountCents: cents('payoutAmount'), dayOfMonth: Number(data.get('payoutDay')), envelopeKey: data.get('payoutFrom') };
   }
   const next = newBudget(today, answers);
-  if (data.has('payday')) B.setPaySchedule(next, readSchedule(data));
+  if (payday) B.setPaySchedule(next, readSchedule(data));
+  if (answers.reset) B.setReset(next, answers.reset);
   return next;
+}
+
+function showSetup() {
+  firstRun.own = [];
+  showGate(G.setup(!!session, today));
 }
 
 /** The encrypted file is made ahead of the tap, because iPhones only allow sharing right after one. */
@@ -359,7 +397,7 @@ const actions = {
   },
   async 'undo-payday'({ id }) {
     const yes = await ask('Undo this paycheck?', 'Its money comes back out of every envelope. The entries stay in history, marked canceled.', 'Undo paycheck', true);
-    if (yes) await finish((s) => B.voidPayday(s, id), 'Paycheck undone');
+    if (yes) await finish((s) => B.voidGroup(s, id), 'Paycheck undone');
   },
 
   // Settings
@@ -410,6 +448,27 @@ const actions = {
     const yes = await ask(`Delete ${name}?`, 'It won’t be taken out again. What it already took out stays in history.', 'Delete payout', true);
     if (yes) await finish((s) => B.deletePayout(s, id), 'Payout deleted');
   },
+  // Weekly reset
+  leftover: openLeftover,
+  'leftover-keep': () => finish((s) => B.settleLeftover(s, 0, today), 'Left where it is'),
+  async 'leftover-cushion'() {
+    await commit((s) => B.setFeature(s, 'cushion', true, today));
+    render();
+    openLeftover();
+  },
+  async 'undo-leftover'({ id }) {
+    const [a, b] = state.history.filter((x) => x.groupId === id).sort((x, y) => x.amountCents - y.amountCents);
+    const after = (x) => { const env = B.getEnvelope(state, x.envelopeId); return `${env.name} goes to ${formatMoney(env.balanceCents - x.amountCents)}`; };
+    const yes = await ask('Undo weekly leftover?', `${after(a)} and ${after(b)}. Both entries stay in history, marked canceled.`, 'Undo');
+    if (yes) await finish((s) => B.voidGroup(s, id), 'Weekly leftover undone');
+  },
+  'edit-reset'() {
+    openSheet('Weekly reset', V.resetSheet(state), async (data) => {
+      const mode = data.get('resetMode');
+      const amountCents = mode === 'fixed' ? amountFrom(data, 'resetAmount') : 0;
+      await finish((s) => B.setReset(s, { mode, amountCents }), 'Weekly reset saved');
+    });
+  },
   'edit-schedule'() {
     openSheet('Pay schedule', V.scheduleSheet(state, today), async (data) => {
       const schedule = readSchedule(data);
@@ -417,15 +476,31 @@ const actions = {
     });
   },
 
-  'setup-starter'({ id }) {
-    firstRun.starter = id;
-    showGate(G.setup(id, !!session, today));
+  preset({ id }) {
+    const form = $('[data-form=setup]');
+    const { envelopes, features, overflowKey = '', payoutName = '' } = PRESETS[id];
+    for (const key of Object.keys(SUGGESTED)) form.elements[`has-${key}`].checked = envelopes.includes(key);
+    for (const f of ['payday', 'payouts', 'weekly', 'reset']) form.elements[f].checked = features.includes(f);
+    form.elements.overflowKey.dataset.prefer = overflowKey;
+    if (['', 'Rent'].includes(form.elements.payoutName.value)) form.elements.payoutName.value = payoutName;
+    form.querySelectorAll('[data-act=preset]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
+    syncForm(form);
   },
-  'setup-back': () => showGate(G.choose(!!session)),
+  'add-own'() {
+    openSheet('Add my own', G.ownSheet(firstRun.own.length + 5), (data) => {
+      const own = { name: data.get('name').trim(), color: data.get('color'), targetCents: data.get('target').trim() ? amountFrom(data, 'target') : 0 };
+      if (!own.name) throw new B.BudgetError('Give the envelope a name.');
+      const key = `own${firstRun.own.push(own) - 1}`;
+      $('#ticks').insertAdjacentHTML('beforeend', G.envelopeTick(key, { ...own, icon: '⭐️' }, true));
+      $('#pays').insertAdjacentHTML('beforeend', G.envelopePay(key, own.name));
+      closeSheet();
+      syncForm($('[data-form=setup]'));
+    });
+  },
   'setup-cancel': leaveSetup,
   async 'setup-again'() {
-    const yes = await ask('Set up again?', 'You’ll choose a new starting setup. Nothing changes until the last step, which replaces your envelopes, balances and history. Save a backup first if you might want them later.', 'Choose a setup');
-    if (yes) showGate(G.choose(true));
+    const yes = await ask('Set up again?', 'You’ll pick your envelopes again. Nothing changes until the last step, which replaces your envelopes, balances and history. Save a backup first if you might want them later.', 'Pick envelopes');
+    if (yes) showSetup();
   },
   async 'first-export'() {
     if (await exportFile(firstRun.file)) showGate(G.firstBackup(true));
@@ -506,10 +581,10 @@ const forms = {
   async 'first-passcode'(data) {
     if (data.get('passcode') === data.get('again') && !data.has('understood')) throw new B.BudgetError('Tick “I understand” to continue.');
     firstRun = { session: await newKeyFrom(data) };
-    showGate(G.choose(false));
+    showSetup();
   },
   async setup(data) {
-    const next = readSetup(data, firstRun.starter);
+    const next = readSetup(data);
     if (!session) { await firstBackup(next); return; }
     await commit((s) => replace(s, next)); // setting up again: encryption is already on
     payForm = newPayForm();
@@ -572,6 +647,12 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.addEventListener('input', (event) => {
+  if ('leftover' in event.target.dataset) {
+    const pending = B.weeklyLeftover(state, today);
+    const cents = parseMoney(event.target.value);
+    const fits = cents !== null && cents <= pending.leftoverCents;
+    $('#leftover-preview').innerHTML = fits ? V.leftoverPreview(state, pending, cents) : h`Enter an amount up to ${formatMoney(pending.leftoverCents)}.`;
+  }
   const { filter: key } = event.target.dataset;
   if (key) {
     filter[key] = event.target.value;
@@ -582,7 +663,10 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', async (event) => {
   const el = event.target;
   try {
-    if (el.form && el.name) syncForm(el.form);
+    if (el.form && el.name) {
+      el.dataset.touched = '1';
+      syncForm(el.form);
+    }
     if (el.dataset.feature) {
       const { feature } = el.dataset;
       try { await commit((s) => B.setFeature(s, feature, el.checked, today)); } finally { render(); }
@@ -592,7 +676,10 @@ document.addEventListener('change', async (event) => {
     }
     if (el.dataset.setting) {
       const key = el.dataset.setting;
-      await commit((s) => { s.settings[key] = key === 'spendingEnvelopeId' ? el.value || null : Number(el.value); });
+      await commit((s) => {
+        if (key === 'weekStartsOn') B.setWeekStart(s, Number(el.value), today);
+        else s.settings[key] = el.value || null;
+      });
       resetWeek();
       if (route() === 'spending') render();
       toast('Saved');
@@ -635,9 +722,30 @@ async function confirmRestore(next) {
   await catchUp();
 }
 
-/** Posts payouts that came due while the app was closed, and says so. */
+/** Runs on opening and on a new day: due payouts first, then the finished budget week. */
 async function catchUp() {
   if (!state) return;
+  await postPayouts();
+  const pending = state && B.weeklyLeftover(state, today);
+  if (!pending) return;
+  if (pending.fromId && !pending.leftoverCents) {
+    await commit((s) => B.settleLeftover(s, 0, today));
+    render();
+  } else if (!sheet.open) openLeftover(); // otherwise Home shows a reminder
+}
+
+/** Shows what would move and waits for a yes. Closing it changes nothing and leaves a reminder on Home. */
+function openLeftover() {
+  const pending = B.weeklyLeftover(state, today);
+  openSheet('Your budget week is over', V.leftoverSheet(state, pending), async (data) => {
+    const cents = amountFrom(data);
+    tryOut((s) => B.settleLeftover(s, cents, today));
+    await finish((s) => B.settleLeftover(s, cents, today), cents ? 'Moved. You can undo it in Spending.' : 'Left where it is');
+  });
+}
+
+/** Posts payouts that came due while the app was closed, and says so. */
+async function postPayouts() {
   if (!B.runScheduledPayouts(structuredClone(state), today).length) return;
   const posted = await commit((s) => B.runScheduledPayouts(s, today));
   render();

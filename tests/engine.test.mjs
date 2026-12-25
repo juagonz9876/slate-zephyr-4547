@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from '../js/engine.js';
-import { newBudget, STARTERS } from '../js/seed.js';
+import { newBudget, PRESETS, SUGGESTED } from '../js/seed.js';
 import { fullBudget, sampleState } from './sample.mjs';
 import { formatMoney, parseMoney, toInput } from '../js/money.js';
 import { addDays, dayIn, describeSchedule, isDate, nextMonth, nextPayday, todayISO, weekOf, weekday } from '../js/dates.js';
@@ -53,7 +53,7 @@ test('dates: months, weeks and leap years', () => {
 test('payday: fixed amounts, then the cushion, then everything left', () => {
   const s = fresh();
   pay(s, 50037, { cushion: 4000 });
-  assert.deepEqual(['savings', 'pool', 'cushion', 'spending', 'business'].map((id) => bal(s, id)),
+  assert.deepEqual(['savings', 'bills', 'cushion', 'spending', 'business'].map((id) => bal(s, id)),
     [4000, 5000, 4000, 37037, 0]);
   checkBooks(s);
 });
@@ -75,9 +75,9 @@ test('payday: a preview changes nothing', () => {
 
 test('target cap: a full pool sends its share to Business Money', () => {
   const s = fresh();
-  put(s, 'pool', 20000);
+  put(s, 'bills', 20000);
   pay(s, 50000);
-  assert.equal(bal(s, 'pool'), 20000);
+  assert.equal(bal(s, 'bills'), 20000);
   assert.equal(bal(s, 'business'), 5000);
   assert.equal(bal(s, 'spending'), 41000);
   checkBooks(s);
@@ -85,60 +85,60 @@ test('target cap: a full pool sends its share to Business Money', () => {
 
 test('target cap: a nearly full pool takes only what it needs', () => {
   const s = fresh();
-  put(s, 'pool', 18000);
+  put(s, 'bills', 18000);
   pay(s, 50000);
-  assert.equal(bal(s, 'pool'), 20000);
+  assert.equal(bal(s, 'bills'), 20000);
   assert.equal(bal(s, 'business'), 3000);
 });
 
 test('target cap: in a 5-payday month the fifth share goes to Business Money', () => {
   const s = fresh('2027-07-01');
   for (const d of ['2027-07-02', '2027-07-09', '2027-07-16', '2027-07-23', '2027-07-30']) pay(s, 40000, { date: d });
-  assert.equal(bal(s, 'pool'), 20000);
+  assert.equal(bal(s, 'bills'), 20000);
   assert.equal(bal(s, 'business'), 5000);
   B.runScheduledPayouts(s, '2027-08-01');
-  assert.equal(bal(s, 'pool'), 0);
+  assert.equal(bal(s, 'bills'), 0);
   checkBooks(s);
 });
 
 test('target cap: a check entered late still sees the pool as full on its own date', () => {
   const s = fresh();
-  put(s, 'pool', 20000, '2026-12-18');
+  put(s, 'bills', 20000, '2026-12-18');
   B.runScheduledPayouts(s, '2027-01-02');
   pay(s, 40000, { date: '2026-12-25' });
-  assert.equal(bal(s, 'pool'), 0);
+  assert.equal(bal(s, 'bills'), 0);
   assert.equal(bal(s, 'business'), 5000);
 });
 
 test('payout: posts on the 1st, once, including weekends', () => {
   const s = fresh('2027-04-20');
-  put(s, 'pool', 20000);
+  put(s, 'bills', 20000);
   assert.equal(B.runScheduledPayouts(s, '2027-04-30').length, 0);
   assert.equal(weekday('2027-05-01'), 6); // a Saturday
   const [entry] = B.runScheduledPayouts(s, '2027-05-01');
   assert.deepEqual([entry.date, entry.amountCents, entry.note, entry.shortfallCents], ['2027-05-01', -20000, 'Rent', 0]);
   assert.equal(B.runScheduledPayouts(s, '2027-05-01').length, 0);
   assert.equal(B.runScheduledPayouts(s, '2027-05-31').length, 0);
-  assert.equal(bal(s, 'pool'), 0);
+  assert.equal(bal(s, 'bills'), 0);
 });
 
 test('payout: catches up each missed 1st, across a new year', () => {
   const s = fresh('2026-11-20');
-  put(s, 'pool', 20000, '2026-11-20');
+  put(s, 'bills', 20000, '2026-11-20');
   const posted = B.runScheduledPayouts(s, '2027-02-10');
   assert.deepEqual(posted.map((e) => e.date), ['2026-12-01', '2027-01-01', '2027-02-01']);
   assert.deepEqual(posted.map((e) => e.shortfallCents), [0, 20000, 20000]);
-  assert.equal(bal(s, 'pool'), -40000);
+  assert.equal(bal(s, 'bills'), -40000);
   checkBooks(s);
 });
 
 test('payout: a short pool still pays and reports the shortfall', () => {
   const s = fresh();
-  put(s, 'pool', 15000);
+  put(s, 'bills', 15000);
   const [entry] = B.runScheduledPayouts(s, '2027-01-03');
   assert.equal(entry.date, '2027-01-01');
   assert.equal(entry.shortfallCents, 5000);
-  assert.equal(bal(s, 'pool'), -5000);
+  assert.equal(bal(s, 'bills'), -5000);
 });
 
 test('payout: nothing posts until an amount is set up', () => {
@@ -154,7 +154,7 @@ test('small check: refuses to save until an envelope is chosen', () => {
   const s = fresh();
   const plan = B.previewPayday(s, { payCents: 6000, date: DAY });
   assert.equal(plan.shortfallCents, 3000);
-  assert.deepEqual(plan.choices.map((c) => c.envelopeId), ['env-savings', 'env-pool']);
+  assert.deepEqual(plan.choices.map((c) => c.envelopeId), ['env-savings', 'env-bills']);
   assert.throws(() => pay(s, 6000), B.BudgetError);
   assert.equal(s.history.length, 0);
 });
@@ -162,15 +162,15 @@ test('small check: refuses to save until an envelope is chosen', () => {
 test('small check: the chosen envelope gets less and nothing goes negative', () => {
   const s = fresh();
   pay(s, 6000, { shortIds: ['env-savings'] });
-  assert.deepEqual(['savings', 'pool', 'spending'].map((id) => bal(s, id)), [1000, 5000, 0]);
+  assert.deepEqual(['savings', 'bills', 'spending'].map((id) => bal(s, id)), [1000, 5000, 0]);
   checkBooks(s);
 });
 
 test('small check: one envelope may not be enough, so a second is needed', () => {
   const s = fresh();
-  assert.throws(() => pay(s, 2500, { shortIds: ['env-pool'] }), B.BudgetError);
-  pay(s, 2500, { shortIds: ['env-pool', 'env-savings'] });
-  assert.deepEqual(['savings', 'pool'].map((id) => bal(s, id)), [2500, 0]);
+  assert.throws(() => pay(s, 2500, { shortIds: ['env-bills'] }), B.BudgetError);
+  pay(s, 2500, { shortIds: ['env-bills', 'env-savings'] });
+  assert.deepEqual(['savings', 'bills'].map((id) => bal(s, id)), [2500, 0]);
 });
 
 test('small check: the cushion amount can cause it and can be the one cut', () => {
@@ -182,9 +182,9 @@ test('small check: the cushion amount can cause it and can be the one cut', () =
 
 test('small check: works when the capped share is overflowing', () => {
   const s = fresh();
-  put(s, 'pool', 18000);
-  pay(s, 7000, { shortIds: ['env-pool'] });
-  assert.deepEqual(['savings', 'pool', 'business'].map((id) => bal(s, id)), [4000, 20000, 1000]);
+  put(s, 'bills', 18000);
+  pay(s, 7000, { shortIds: ['env-bills'] });
+  assert.deepEqual(['savings', 'bills', 'business'].map((id) => bal(s, id)), [4000, 20000, 1000]);
 });
 
 test('payday: undo puts balances back and keeps the record', () => {
@@ -192,7 +192,7 @@ test('payday: undo puts balances back and keeps the record', () => {
   pay(s, 50000);
   const [p] = B.listPaydays(s);
   assert.equal(p.totalCents, 50000);
-  B.voidPayday(s, p.groupId);
+  B.voidGroup(s, p.groupId);
   assert.ok(s.envelopes.every((e) => e.balanceCents === 0));
   assert.equal(s.history.length, 3);
   assert.ok(B.listPaydays(s)[0].voided);
@@ -291,43 +291,203 @@ test('reset clears money and history but keeps the setup', () => {
 
 // ---------- Setup paths ----------
 
-const ALL = ['payday', 'cushion', 'payouts', 'weekly'];
-const combos = Array.from({ length: 16 }, (_, n) => ALL.filter((_, i) => n & (1 << i)));
+const ALL = ['payday', 'payouts', 'weekly', 'reset'];
+const KEYS = Object.keys(SUGGESTED);
+const pick = (...keys) => keys.map((key) => ({ key }));
+const subsets = (list) => Array.from({ length: 2 ** list.length }, (_, n) => list.filter((_, i) => n & (1 << i)));
 
-test('setup: every starter works with every mix of features, and starts at $0.00', () => {
-  for (const starter of Object.keys(STARTERS)) for (const features of combos) {
-    const s = newBudget(DAY, { starter, features });
-    checkBooks(s);
-    for (const f of ALL) assert.equal(B.hasFeature(s, f), features.includes(f), `${starter} ${features} ${f}`);
-    assert.ok(s.envelopes.every((e) => e.balanceCents === 0 && e.targetCents === null && !e.rule?.amountCents));
-    assert.equal(s.scheduledPayouts.length, 0);
-    assert.equal(B.runScheduledPayouts(s, '2028-01-01').length, 0);
+test('setup: every mix of suggested envelopes works, with and without the extras', () => {
+  for (const keys of subsets(KEYS)) {
+    if (!keys.length) continue;
+    for (const features of [[], ALL]) {
+      const s = newBudget(DAY, { envelopes: pick(...keys), features });
+      assert.deepEqual(s.envelopes.map((e) => e.name), keys.map((k) => SUGGESTED[k].name));
+      assert.ok(s.envelopes.every((e) => e.balanceCents === 0 && e.targetCents === null && !e.rule?.amountCents));
+      assert.equal(s.settings.spendingEnvelopeId, keys.includes('spending') ? 'env-spending' : null);
+      assert.equal(B.hasFeature(s, 'cushion'), keys.includes('cushion'));
+      B.checkState(s);
+      assert.equal(B.weeklyLeftover(s, DAY), null);
+      assert.equal(B.runScheduledPayouts(s, '2028-01-01').length, 0);
+    }
   }
 });
 
-test('setup: each starter has the envelopes it promises', () => {
-  const names = (starter) => newBudget(DAY, { starter, features: STARTERS[starter].features }).envelopes.map((e) => e.name);
-  assert.deepEqual(names('empty'), []);
-  assert.deepEqual(names('simple'), ['Savings', 'Spending']);
-  assert.deepEqual(names('full'), ['Business Money', 'Savings', 'Rent Pool', 'Money Cushion', 'Spending Power']);
+test('setup: every mix of extras works, and the weekly reset needs weekly spending', () => {
+  for (const features of subsets(ALL)) {
+    const s = newBudget(DAY, { envelopes: pick('savings'), features });
+    for (const f of ['payday', 'payouts', 'weekly']) assert.equal(B.hasFeature(s, f), features.includes(f));
+    assert.equal(B.hasFeature(s, 'reset'), features.includes('reset') && features.includes('weekly'));
+    B.checkState(s);
+  }
 });
 
-test('setup: start empty, then add envelopes and choose where purchases come from', () => {
-  const s = newBudget(DAY);
+test('setup: at least one envelope is required, and no particular one', () => {
+  assert.throws(() => newBudget(DAY), /at least one envelope/);
+  for (const key of KEYS) assert.equal(newBudget(DAY, { envelopes: pick(key) }).envelopes.length, 1);
+  assert.throws(() => newBudget(DAY, { envelopes: [{ key: 'own0', name: ' ', color: '#123456' }] }), /name/);
+});
+
+test('setup: presets', () => {
+  assert.deepEqual(PRESETS.empty.envelopes, []);
+  assert.deepEqual(PRESETS.simple, { title: 'Simple starter', envelopes: ['savings', 'spending'], features: [] });
+  assert.ok(ALL.every((f) => PRESETS.full.features.includes(f)));
+  for (const p of Object.values(PRESETS)) assert.ok(p.envelopes.every((k) => SUGGESTED[k]));
+});
+
+test('setup: only one envelope, of your own, can take a whole paycheck and a purchase', () => {
+  const s = newBudget(DAY, {
+    envelopes: [{ key: 'own0', name: ' Trip ', color: '#123456', targetCents: 90000 }], features: ['payday'], leftoverKey: 'own0',
+  });
+  const [env] = s.envelopes;
+  assert.deepEqual([env.name, env.targetCents, env.rule.type], ['Trip', 90000, 'remainder']);
+  B.savePayday(s, { payCents: 10000, date: DAY, today: DAY });
   const buy = () => B.addPurchase(s, { amountCents: 500, date: DAY, note: 'Tea', categoryId: 'cat-food', today: DAY });
   assert.throws(buy, /First choose/);
-  const env = B.saveEnvelope(s, null, { name: 'Cash', color: '#123456', icon: 'x', targetCents: null, countsTowardSpendable: true, withdrawalNeeds: null, rule: null });
   s.settings.spendingEnvelopeId = env.id;
   buy();
-  assert.equal(env.balanceCents, -500);
+  assert.equal(env.balanceCents, 9500);
   checkBooks(s);
 });
 
-test('setup: simple starter can split a paycheck', () => {
-  const s = newBudget(DAY, { starter: 'simple', features: ['payday'], savingsCents: 1100 });
+test('setup: no Spending Power, so another envelope can get what is left', () => {
+  const s = newBudget(DAY, {
+    envelopes: [{ key: 'savings', payCents: 1100 }, { key: 'food' }], features: ['payday'], leftoverKey: 'food',
+  });
   B.savePayday(s, { payCents: 10000, date: DAY, today: DAY });
-  assert.deepEqual([bal(s, 'savings'), bal(s, 'spending')], [1100, 8900]);
+  assert.deepEqual([bal(s, 'savings'), bal(s, 'food')], [1100, 8900]);
+  const undecided = newBudget(DAY, { envelopes: pick('savings', 'food'), features: ['payday'] });
+  assert.throws(() => B.savePayday(undecided, { payCents: 100, date: DAY, today: DAY }), /No envelope is set/);
 });
+
+test('setup: limits and overflow go where the person chose', () => {
+  const s = newBudget(DAY, {
+    envelopes: [{ key: 'fun', payCents: 3000, stopCents: 2000 }, { key: 'gas' }, { key: 'food' }], features: ['payday'], leftoverKey: 'food', overflowKey: 'gas',
+  });
+  B.savePayday(s, { payCents: 10000, date: DAY, today: DAY });
+  assert.deepEqual([bal(s, 'fun'), bal(s, 'gas'), bal(s, 'food')], [2000, 1000, 7000]);
+});
+
+// ---------- Weekly reset ----------
+// Weeks here run Friday to Thursday: Dec 18 to 24, 2026, then a new one from Dec 25.
+
+const resetBudget = (cents = 5000, changes = {}) => {
+  const s = newBudget(DAY, { envelopes: pick('spending', 'cushion'), features: ['weekly', 'reset'], weekStartsOn: 5, ...changes });
+  if (cents) put(s, 'spending', cents, '2026-12-19');
+  return s;
+};
+const total = (s) => s.envelopes.reduce((n, e) => n + e.balanceCents, 0);
+
+test('weekly reset: asks only after the week ends, and moves nothing by itself', () => {
+  const s = resetBudget();
+  assert.equal(B.weeklyLeftover(s, '2026-12-24'), null);
+  const before = JSON.stringify(s);
+  const p = B.weeklyLeftover(s, '2026-12-25');
+  assert.deepEqual(p, {
+    week: { start: '2026-12-18', end: '2026-12-24' }, fromId: 'env-spending', toId: s.envelopes[1].id, leftoverCents: 5000, suggestedCents: 5000,
+  });
+  assert.equal(JSON.stringify(s), before);
+});
+
+test('weekly reset: moves the money, logs it as Weekly leftover, asks once', () => {
+  const s = resetBudget();
+  B.settleLeftover(s, 5000, '2026-12-26');
+  assert.deepEqual(s.envelopes.map((e) => e.balanceCents), [0, 5000]);
+  const moved = s.history.filter((x) => x.type === 'leftover');
+  assert.deepEqual(moved.map((x) => [x.note, x.date, x.amountCents]), [['Weekly leftover', '2026-12-24', -5000], ['Weekly leftover', '2026-12-24', 5000]]);
+  assert.equal(B.weeklyLeftover(s, '2026-12-31'), null);
+  assert.throws(() => B.settleLeftover(s, 1, '2026-12-26'), /already taken care of/);
+  assert.equal(B.lastLeftover(s, '2026-12-26').amountCents, 5000);
+  checkBooks(s);
+});
+
+test('weekly reset: declining leaves the money and does not ask again that week', () => {
+  const s = resetBudget();
+  assert.equal(B.settleLeftover(s, 0, '2026-12-25'), null);
+  assert.equal(s.history.length, 1);
+  assert.equal(B.weeklyLeftover(s, '2026-12-28'), null);
+  assert.equal(B.weeklyLeftover(s, '2027-01-01').leftoverCents, 5000); // asks again next week
+});
+
+test('weekly reset: a set amount, or any smaller amount, but never more than is left', () => {
+  const s = resetBudget();
+  B.setReset(s, { mode: 'fixed', amountCents: 2000 });
+  assert.equal(B.weeklyLeftover(s, '2026-12-25').suggestedCents, 2000);
+  B.setReset(s, { mode: 'fixed', amountCents: 9000 });
+  assert.equal(B.weeklyLeftover(s, '2026-12-25').suggestedCents, 5000);
+  assert.throws(() => B.settleLeftover(s, 5001, '2026-12-25'), /more than/);
+  assert.throws(() => B.settleLeftover(s, -1, '2026-12-25'), B.BudgetError);
+  assert.throws(() => B.setReset(s, { mode: 'fixed', amountCents: 0 }), /above/);
+  B.settleLeftover(s, 1500, '2026-12-25');
+  assert.deepEqual(s.envelopes.map((e) => e.balanceCents), [3500, 1500]);
+});
+
+test('weekly reset: a new paycheck is not leftover, and later spending is respected', () => {
+  const s = resetBudget();
+  put(s, 'spending', 40000, '2026-12-25');
+  assert.equal(B.weeklyLeftover(s, '2026-12-25').leftoverCents, 5000);
+  B.withdraw(s, { envelopeId: 'env-spending', amountCents: 42000, date: '2026-12-25', today: '2026-12-25' });
+  assert.equal(B.weeklyLeftover(s, '2026-12-25').leftoverCents, 3000);
+  B.withdraw(s, { envelopeId: 'env-spending', amountCents: 4000, date: '2026-12-25', today: '2026-12-25' });
+  assert.equal(B.weeklyLeftover(s, '2026-12-25').leftoverCents, 0); // overspent: nothing to move
+});
+
+test('weekly reset: several missed weeks are asked about once', () => {
+  const s = resetBudget();
+  assert.deepEqual(B.weeklyLeftover(s, '2027-01-20').week, { start: '2027-01-08', end: '2027-01-14' });
+  B.settleLeftover(s, 5000, '2027-01-20');
+  assert.equal(B.weeklyLeftover(s, '2027-01-20'), null);
+  assert.equal(total(s), 5000);
+});
+
+test('weekly reset: undo puts both sides back and keeps the record', () => {
+  for (const undo of [(s, g) => B.voidGroup(s, g), (s, g) => B.voidEntry(s, s.history.find((x) => x.groupId === g).id)]) {
+    const s = resetBudget();
+    const group = B.settleLeftover(s, 5000, '2026-12-25');
+    const side = s.history.at(-1);
+    assert.throws(() => B.editEntry(s, side.id, { amountCents: 1, date: DAY, note: 'x', today: '2026-12-25' }), /Undo it/);
+    undo(s, group);
+    assert.deepEqual(s.envelopes.map((e) => e.balanceCents), [5000, 0]);
+    assert.ok(s.history.filter((x) => x.groupId === group).every((x) => x.voided));
+    assert.equal(B.lastLeftover(s, '2026-12-25'), null);
+    assert.equal(B.weeklyLeftover(s, '2026-12-25'), null);
+    checkBooks(s);
+  }
+});
+
+test('weekly reset: with no cushion or no Spending Power, money can only stay', () => {
+  const noCushion = resetBudget(5000, { envelopes: pick('spending') });
+  assert.equal(B.weeklyLeftover(noCushion, '2026-12-25').toId, null);
+  assert.throws(() => B.settleLeftover(noCushion, 100, '2026-12-25'), /Turn on Money Cushion/);
+  B.settleLeftover(noCushion, 0, '2026-12-25');
+  assert.equal(total(noCushion), 5000);
+
+  const noSpending = resetBudget(0, { envelopes: pick('savings', 'cushion') });
+  put(noSpending, 'savings', 5000, '2026-12-19');
+  const p = B.weeklyLeftover(noSpending, '2026-12-25');
+  assert.deepEqual([p.fromId, p.leftoverCents], [null, 0]);
+  B.settleLeftover(noSpending, 0, '2026-12-25');
+  assert.equal(bal(noSpending, 'savings'), 5000);
+  assert.equal(B.weeklyLeftover(noSpending, '2026-12-25'), null);
+
+  const same = resetBudget();
+  same.settings.spendingEnvelopeId = same.envelopes[1].id; // spending straight from the cushion
+  assert.equal(B.weeklyLeftover(same, '2026-12-25').toId, null);
+});
+
+test('weekly reset: turning it on or moving the week start never sweeps an earlier week', () => {
+  const s = resetBudget(5000, { features: [] });
+  assert.equal(B.weeklyLeftover(s, '2027-01-20'), null);
+  B.setFeature(s, 'reset', true, '2027-01-20');
+  assert.ok(B.hasFeature(s, 'weekly'));
+  assert.equal(B.weeklyLeftover(s, '2027-01-20'), null);
+  B.setWeekStart(s, 1, '2027-01-20');
+  assert.equal(B.weeklyLeftover(s, '2027-01-24'), null);
+  assert.equal(B.weeklyLeftover(s, '2027-01-25').leftoverCents, 5000);
+  B.setFeature(s, 'weekly', false, '2027-01-25');
+  assert.equal(B.hasFeature(s, 'reset'), false);
+});
+
+// ---------- Optional features ----------
 
 test('features: turning the cushion off hides it and stops asking, on brings it back', () => {
   const s = fresh();
@@ -339,7 +499,7 @@ test('features: turning the cushion off hides it and stops asking, on brings it 
   assert.ok(!B.previewPayday(s, { payCents: 50000, date: DAY, askCents: { 'env-cushion': 900 } }).lines.some((l) => l.envelopeId === 'env-cushion'));
   B.setFeature(s, 'cushion', true, DAY);
   assert.equal(s.envelopes.filter((e) => e.cushion).length, 1);
-  const simple = newBudget(DAY, { starter: 'simple' });
+  const simple = newBudget(DAY, { envelopes: pick('savings', 'spending') });
   B.setFeature(simple, 'cushion', true, DAY);
   assert.equal(simple.envelopes.at(-1).rule.type, 'ask');
   checkBooks(simple);
@@ -365,7 +525,7 @@ test('features: with payday rules off, hidden rules never block archiving', () =
 // ---------- Recurring payouts ----------
 
 test('recurring payouts: any name, amount, day and envelope', () => {
-  const s = newBudget('2026-12-18', { starter: 'simple', features: ['payouts'] });
+  const s = newBudget('2026-12-18', { envelopes: pick('savings', 'spending'), features: ['payouts'] });
   const add = (fields) => B.savePayout(s, null, { name: 'Gym', amountCents: 900, dayOfMonth: 20, envelopeId: 'env-spending', ...fields }, '2026-12-18');
   add();                                                            // later this month
   add({ name: 'Music', amountCents: 500, dayOfMonth: 5 });          // already gone, so next month
@@ -380,7 +540,7 @@ test('recurring payouts: any name, amount, day and envelope', () => {
 
 test('recurring payouts: day 31 uses the last day of shorter months', () => {
   assert.equal(dayIn('2028-02', 31), '2028-02-29');
-  const s = newBudget('2027-01-05', { starter: 'simple', features: ['payouts'], payout: { name: 'X', amountCents: 100, dayOfMonth: 31, envelopeId: 'env-savings' } });
+  const s = newBudget('2027-01-05', { envelopes: pick('savings', 'spending'), features: ['payouts'], payout: { name: 'X', amountCents: 100, dayOfMonth: 31, envelopeKey: 'savings' } });
   assert.deepEqual(B.runScheduledPayouts(s, '2027-04-30').map((e) => e.date), ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
 });
 
@@ -429,11 +589,18 @@ test('upgrade: data saved by version 1 keeps every cent and setting', () => {
   old.settings = { spendingEnvelopeId: 'env-spending', weekStartsOn: 2, paydayWeekday: 2, lastBackupAt: null };
   old.envelopes.forEach((e) => { delete e.cushion; });
   const s = B.readState(JSON.stringify(old));
+  assert.equal(s.schemaVersion, 3);
+  assert.equal(B.hasFeature(s, 'reset'), false); // an update never switches this on
   assert.deepEqual(s.history, now.history);
   assert.deepEqual(s.envelopes, now.envelopes);
   assert.deepEqual(s.settings.paySchedule, { frequency: 'weekly', weekday: 2 });
-  assert.ok(ALL.every((f) => B.hasFeature(s, f)));
+  assert.ok(['payday', 'payouts', 'weekly', 'cushion'].every((f) => B.hasFeature(s, f)));
   assert.equal(s.settings.weekStartsOn, 2);
+  const two = structuredClone(now);
+  two.schemaVersion = 2;
+  delete two.settings.features.reset;
+  delete two.settings.reset;
+  assert.deepEqual(B.readState(JSON.stringify(two)).envelopes, now.envelopes);
   assert.equal(B.upgrade(s), s); // doing it again changes nothing
   assert.throws(() => B.upgrade({ ...now, schemaVersion: 99 }), /newer version/);
 });

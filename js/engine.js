@@ -2,9 +2,9 @@
 // Functions change the `state` they are given; the app always passes a copy and then saves it.
 
 import { MAX_CENTS } from './money.js';
-import { dayIn, isDate, isSchedule, monthOf, nextMonth, previousMonth } from './dates.js';
+import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, previousMonth, weekOf } from './dates.js';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -89,6 +89,7 @@ export function addPurchase(state, { amountCents, date, note = '', categoryId, t
 export function editEntry(state, entryId, { amountCents, date, note, categoryId, today }) {
   const entry = state.history.find((h) => h.id === entryId) ?? fail('That entry no longer exists.');
   if (entry.voided) fail('A canceled entry can’t be edited.');
+  if (entry.type === 'leftover') fail('A weekly leftover can’t be edited. Undo it instead.');
   needPositive(amountCents);
   notFuture(date, today);
   const needsNote = entry.type === 'purchase'
@@ -108,12 +109,21 @@ export function editEntry(state, entryId, { amountCents, date, note, categoryId,
 export function voidEntry(state, entryId) {
   const entry = state.history.find((h) => h.id === entryId) ?? fail('That entry no longer exists.');
   if (entry.voided) return entry;
+  if (entry.type === 'leftover') { // money moved between two envelopes, so both sides go together
+    const other = state.history.find((h) => h.groupId === entry.groupId && h !== entry && !h.voided);
+    if (other) cancelOne(state, other);
+  }
+  return cancelOne(state, entry);
+}
+
+function cancelOne(state, entry) {
   rememberBefore(entry);
   getEnvelope(state, entry.envelopeId).balanceCents -= entry.amountCents;
   return Object.assign(entry, { amountCents: 0, voided: true });
 }
 
-export function voidPayday(state, groupId) {
+/** Cancels entries that belong together: one paycheck, or both sides of a weekly leftover. */
+export function voidGroup(state, groupId) {
   state.history.filter((h) => h.groupId === groupId).forEach((h) => voidEntry(state, h.id));
 }
 
@@ -286,7 +296,13 @@ export const hasFeature = (state, name) => (name === 'cushion'
 
 export function setFeature(state, name, on, today) {
   if (name !== 'cushion') {
-    state.settings.features[name] = on;
+    const { features } = state.settings;
+    features[name] = on;
+    if (name === 'weekly' && !on) features.reset = false; // the reset needs budget weeks
+    if (name === 'reset' && on) {
+      features.weekly = true;
+      startReset(state, today);
+    }
     if (name === 'payouts' && on) state.scheduledPayouts.forEach((p) => startAfterToday(p, today));
     return;
   }
@@ -300,6 +316,67 @@ export const newCushion = () => ({
   id: newId('env'), name: 'Money Cushion', icon: '🛟', color: '#b48cff', targetCents: null, countsTowardSpendable: false,
   withdrawalNeeds: 'reason', rule: { type: 'ask' }, cushion: true, balanceCents: 0, archived: false,
 });
+
+// ---------- Weekly reset ----------
+// When a budget week ends, the app offers to move unspent money into the cushion. It never moves money by itself.
+
+const weekStart = (state, today) => weekOf(today, state.settings.weekStartsOn).start;
+
+/** Counts weeks from now on, so turning the reset on never sweeps an earlier week. */
+export function startReset(state, today) {
+  state.settings.reset.handledWeek = weekStart(state, today);
+}
+
+export function setWeekStart(state, day, today) {
+  state.settings.weekStartsOn = day;
+  startReset(state, today);
+}
+
+export function setReset(state, { mode, amountCents }) {
+  if (mode === 'fixed') needPositive(amountCents);
+  Object.assign(state.settings.reset, { mode, amountCents: mode === 'fixed' ? amountCents : 0 });
+}
+
+/**
+ * The finished week waiting for an answer, or null. Several missed weeks count as one.
+ * fromId or toId is null when there is no spending envelope or no cushion, so nothing can move.
+ */
+export function weeklyLeftover(state, today) {
+  const { reset, spendingEnvelopeId: fromId } = state.settings;
+  const current = weekStart(state, today);
+  if (!hasFeature(state, 'reset') || current <= reset.handledWeek) return null;
+  const end = addDays(current, -1);
+  // Money that arrived after the week ended, such as a new paycheck, is not leftover.
+  const leftoverCents = fromId ? Math.max(0, Math.min(balanceOn(state, fromId, end), getEnvelope(state, fromId).balanceCents)) : 0;
+  return {
+    week: { start: addDays(current, -7), end },
+    fromId,
+    toId: activeEnvelopes(state).find((e) => e.cushion && e.id !== fromId)?.id ?? null,
+    leftoverCents,
+    suggestedCents: reset.mode === 'fixed' ? Math.min(reset.amountCents, leftoverCents) : leftoverCents,
+  };
+}
+
+/** Answers the finished week. 0 leaves the money where it is. */
+export function settleLeftover(state, amountCents, today) {
+  const pending = weeklyLeftover(state, today) ?? fail('That week is already taken care of.');
+  if (!isCents(amountCents) || amountCents < 0) fail('That amount is not valid.');
+  if (amountCents > pending.leftoverCents) fail('That is more than what was left over.');
+  if (amountCents && !pending.toId) fail('Turn on Money Cushion first.');
+  startReset(state, today);
+  if (!amountCents) return null;
+  const groupId = newId('week');
+  const move = (envelopeId, cents) => addEntry(state, {
+    envelopeId, amountCents: cents, date: pending.week.end, type: 'leftover', note: 'Weekly leftover', source: 'weekly reset', groupId,
+  });
+  move(pending.fromId, -amountCents);
+  move(pending.toId, amountCents);
+  return groupId;
+}
+
+/** Last week's move, if there was one, so it can be undone easily. */
+export const lastLeftover = (state, today) => state.history.find((h) => h.type === 'leftover' && !h.voided
+  && h.amountCents > 0 && h.date === addDays(weekStart(state, today), -1)) ?? null;
 
 export function setPaySchedule(state, schedule) {
   if (!isSchedule(schedule)) {
@@ -400,6 +477,7 @@ export function resetToEmpty(state, today) {
   state.envelopes.forEach((e) => { e.balanceCents = 0; });
   state.scheduledPayouts.forEach((p) => startAfterToday(p, today));
   state.isSample = false;
+  startReset(state, today);
   state.settings.lastBackupAt = null;
 }
 
@@ -419,7 +497,12 @@ export function readState(text) {
 /** Brings data saved by an older version up to date. Amounts and history are not touched. */
 export function upgrade(s) {
   if (s?.schemaVersion > SCHEMA_VERSION) fail('This data came from a newer version of the app. Update the app first.');
-  if (s?.schemaVersion !== 1) return s;
+  if (s?.schemaVersion === 1) s = from1to2(s);
+  if (s?.schemaVersion === 2) s = from2to3(s);
+  return s;
+}
+
+function from1to2(s) {
   const { paydayWeekday, ...settings } = s.settings;
   return {
     ...s,
@@ -430,6 +513,19 @@ export function upgrade(s) {
       ...settings,
       features: { payday: true, payouts: true, weekly: true },
       paySchedule: { frequency: 'weekly', weekday: paydayWeekday },
+    },
+  };
+}
+
+/** Version 3 added the weekly reset. It starts switched off, so an update never changes how someone's budget works. */
+function from2to3(s) {
+  return {
+    ...s,
+    schemaVersion: 3,
+    settings: {
+      ...s.settings,
+      features: { ...s.settings.features, reset: false },
+      reset: { mode: 'all', amountCents: 0, handledWeek: '2000-01-01' }, // set properly when it is turned on
     },
   };
 }
@@ -477,6 +573,9 @@ export function checkState(s) {
   }
   ok(s.settings && (s.settings.spendingEnvelopeId === null || envIds.has(s.settings.spendingEnvelopeId)), 'settings');
   ok(['payday', 'payouts', 'weekly'].every((f) => typeof s.settings.features?.[f] === 'boolean'), 'features');
+  const { reset } = s.settings;
+  ok(typeof s.settings.features.reset === 'boolean' && ['all', 'fixed'].includes(reset?.mode)
+    && isCents(reset.amountCents) && reset.amountCents >= 0 && isDate(reset.handledWeek), 'weekly reset');
   ok(isSchedule(s.settings.paySchedule), 'pay schedule');
   const week = s.settings.weekStartsOn;
   ok(Number.isInteger(week) && week >= 0 && week <= 6, 'settings');

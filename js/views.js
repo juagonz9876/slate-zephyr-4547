@@ -3,12 +3,12 @@
 import { h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import { WEEKDAYS, addDays, describeSchedule, nextPayday, shortDate, showDate, weekOf } from './dates.js';
-import { FEATURES, dayField, scheduleFields } from './gate.js';
+import { FEATURES, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
 import {
-  activeEnvelopes, findPurchases, getEnvelope, hasFeature, listPaydays, nextPayoutDate, payoutIsPaused, sortedHistory, spendableTotal, summarize,
+  activeEnvelopes, findPurchases, getEnvelope, hasFeature, lastLeftover, listPaydays, nextPayoutDate, payoutIsPaused, sortedHistory, spendableTotal, summarize, weeklyLeftover,
 } from './engine.js';
 
-const TYPE = { deposit: 'Money in', withdrawal: 'Money out', purchase: 'Purchase', payday: 'Payday', payout: 'Recurring payout' };
+const TYPE = { deposit: 'Money in', withdrawal: 'Money out', purchase: 'Purchase', payday: 'Payday', payout: 'Recurring payout', leftover: 'Weekly reset' };
 
 const TABS = [
   ['home', 'Home', 'M3 11.5 12 4l9 7.5M5.5 9.8V20h13V9.8'],
@@ -48,11 +48,14 @@ export function home(state, today) {
   const counted = envelopes.filter((e) => e.countsTowardSpendable);
   const below = envelopes.filter((e) => e.balanceCents < 0);
   const recent = sortedHistory(state).slice(0, 5);
+  const waiting = weeklyLeftover(state, today);
   return h`
     ${state.isSample ? h`<div class="notice"><strong>This is sample data.</strong> The numbers are made up so you can look around.
       <br><button class="link" data-act="go" data-to="settings">Reset to empty in Settings</button></div>` : ''}
     ${!state.isSample && !state.settings.lastBackupAt ? h`<div class="notice"><strong>These numbers have no backup yet.</strong>
       <br><button class="link" data-act="go" data-to="settings">Save one in Settings</button></div>` : ''}
+    ${waiting && (waiting.leftoverCents || !waiting.fromId) ? h`<div class="notice"><strong>Your budget week is over.</strong>
+      <br><button class="link" data-act="leftover">${waiting.leftoverCents ? h`Decide about ${formatMoney(waiting.leftoverCents)} left over` : 'Finish the week'}</button></div>` : ''}
     ${below.map((e) => h`<div class="notice alert"><strong>${e.name} is below zero.</strong>
       It is short by <span class="num">${formatMoney(-e.balanceCents)}</span>.</div>`)}
     <section class="hero">
@@ -205,10 +208,14 @@ export function spending(state, filter, today) {
       <button class="btn main" data-act="edit-envelope">Add envelope</button>`}</div>`;
   }
   const env = getEnvelope(state, state.settings.spendingEnvelopeId);
+  const moved = hasFeature(state, 'reset') && lastLeftover(state, today);
   return h`<h1>Spending</h1>
     <div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:12px">${icon(env)}
       <span class="grow">${env.name}</span><strong class="num ${env.balanceCents < 0 ? 'bad' : ''}" style="font-size:22px">${formatMoney(env.balanceCents)}</strong></div>
     <button class="btn main" data-act="purchase">Add purchase</button>
+    ${moved ? h`<div class="card" style="display:flex;align-items:center;gap:12px;margin-top:12px"><span class="grow">Weekly leftover:
+      ${formatMoney(moved.amountCents)} moved to ${getEnvelope(state, moved.envelopeId).name}</span>
+      <button class="link" data-act="undo-leftover" data-id="${moved.groupId}">Undo</button></div>` : ''}
     <div class="stack" style="margin-top:20px">
       ${hasFeature(state, 'weekly') ? h`<label class="field"><span>Week</span><select data-filter="week">
         ${weekChoices(state, today).map((w) => h`<option value="${w.start}" ${filter.week === w.start ? h`selected` : ''}>${w.label}</option>`)}
@@ -266,6 +273,11 @@ export function settings(state, today, version) {
     ${on('payday') ? h`<h2>Payday</h2>
     <ul class="rows"><li><button class="row" data-act="edit-schedule"><span class="grow"><span class="title">Pay schedule</span>
       <span class="sub">You get paid ${describeSchedule(s.paySchedule)}. Next: ${showDate(nextPayday(s.paySchedule, today), today)}</span></span></button></li></ul>` : ''}
+
+    ${on('reset') ? h`<h2>Weekly reset</h2>
+    <ul class="rows"><li><button class="row" data-act="edit-reset"><span class="grow"><span class="title">Amount to offer</span>
+      <span class="sub">${s.reset.mode === 'fixed' ? `Up to ${formatMoney(s.reset.amountCents)} of what’s left` : 'Everything left over'}. ${
+        !s.spendingEnvelopeId ? 'Choose where purchases come out of, or nothing will move.' : !on('cushion') ? 'Turn on Money Cushion, or nothing will move.' : 'You confirm it each week.'}</span></span></button></li></ul>` : ''}
 
     ${on('payouts') ? h`<h2>Recurring payouts</h2>
     ${state.scheduledPayouts.length ? h`<ul class="rows" style="margin-bottom:12px">${state.scheduledPayouts.map((p) => h`<li><button class="row" data-act="edit-payout" data-id="${p.id}"><span class="grow">
@@ -328,6 +340,11 @@ export const moveSheet = (env, dir, today) => h`${amountField()}
 export function entrySheet(state, entry, today) {
   const env = getEnvelope(state, entry.envelopeId);
   const before = (entry.edits ?? []).map((e) => h`<li class="small muted">Was ${formatMoney(e.amountCents, { plus: true })}, ${showDate(e.date, today)}${e.note ? `, “${e.note}”` : ''}</li>`);
+  if (entry.type === 'leftover' && !entry.voided) {
+    return h`<p class="muted">${TYPE.leftover} · ${env.name} · ${showDate(entry.date, today)}</p>
+      <p>${formatMoney(Math.abs(entry.amountCents))} of unspent money moved into your cushion.</p>
+      <button type="button" class="btn danger" data-act="undo-leftover" data-id="${entry.groupId}">Undo weekly leftover</button>`;
+  }
   return h`<p class="muted">${TYPE[entry.type]} · ${env.name}</p>
     ${entry.voided ? h`<p>This entry was canceled, so it counts as $0.00.</p>` : h`
       ${amountField(entry.amountCents)}${noteField('Note', entry.note)}
@@ -336,10 +353,6 @@ export function entrySheet(state, entry, today) {
       ${finish('Save changes')}<button type="button" class="btn danger" data-act="void" data-id="${entry.id}">Cancel this entry</button>`}
     ${before.length ? h`<h3>Earlier versions</h3><ul style="padding-left:18px">${before}</ul>` : ''}`;
 }
-
-const colorPicker = (colors, selected) => h`<fieldset><legend>Color</legend><div class="picker">
-  ${[...new Set([...colors, selected])].map((c) => h`<label><input type="radio" name="color" value="${c}" aria-label="Color ${c}" ${c === selected ? h`checked` : ''}>
-    <span class="swatch" style="--c:${c}"></span></label>`)}</div></fieldset>`;
 
 export function envelopeSheet(state, env, colors, icons) {
   const rule = env.rule ?? { type: 'none' };
@@ -382,3 +395,32 @@ export const payoutSheet = (state, payout) => h`
   ${payout.id ? h`<button type="button" class="btn danger" data-act="delete-payout" data-id="${payout.id}">Delete payout</button>` : ''}`;
 
 export const scheduleSheet = (state, today) => h`${scheduleFields(state.settings.paySchedule, today)}${finish('Save schedule')}`;
+
+export const resetSheet = (state) => h`${resetFields(state.settings.reset)}${finish('Save')}`;
+
+/** What the weekly move would do, in words. Shown before anything is saved and updated while typing. */
+export function leftoverPreview(state, { fromId, toId }, cents) {
+  const from = getEnvelope(state, fromId);
+  return h`<strong>${formatMoney(cents)} leftover will move to ${getEnvelope(state, toId).name}.</strong>
+    ${from.name} will have ${formatMoney(from.balanceCents - cents)}.`;
+}
+
+export function leftoverSheet(state, pending) {
+  const { week, fromId, toId, leftoverCents, suggestedCents } = pending;
+  const dates = h`<p class="muted">${shortDate(week.start)} to ${shortDate(week.end)}</p>`;
+  const keep = (label, main) => h`<button type="button" class="btn ${main ? 'main' : ''}" data-act="leftover-keep">${label}</button>`;
+  if (!fromId) {
+    return h`${dates}<p>You haven’t chosen an envelope for purchases, so there is no leftover to move. Your money can stay where it is.</p>
+      ${keep('Leave everything where it is', true)}<button type="button" class="btn" data-act="go" data-to="spending">Choose an envelope</button>`;
+  }
+  const from = getEnvelope(state, fromId);
+  if (!toId) {
+    return h`${dates}<p><strong>${formatMoney(leftoverCents)} is left in ${from.name}.</strong> There is no separate Money Cushion to move it to, so it can stay where it is.</p>
+      ${keep(`Leave it in ${from.name}`, true)}
+      ${hasFeature(state, 'cushion') ? '' : h`<button type="button" class="btn" data-act="leftover-cushion">Turn on Money Cushion</button>`}`;
+  }
+  return h`${dates}<p id="leftover-preview" aria-live="polite">${leftoverPreview(state, pending, suggestedCents)}</p>
+    <label class="field"><span>Amount to move</span><input class="money" name="amount" data-leftover inputmode="decimal" autocomplete="off" value="${toInput(suggestedCents)}">
+      <small>Up to ${formatMoney(leftoverCents)}, everything left from the week.</small></label>
+    ${finish('Move it')}${keep(`Leave it in ${from.name}`)}`;
+}

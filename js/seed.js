@@ -1,57 +1,64 @@
 // What a new budget starts with. Nobody's real amounts belong here: they are typed on the phone during setup.
 
-import { SCHEMA_VERSION, newCushion, savePayout } from './engine.js';
+import { BudgetError, SCHEMA_VERSION, newCushion, newId, savePayout, startReset } from './engine.js';
 
 export const COLORS = ['#5b9dff', '#35c08a', '#f2a03d', '#b48cff', '#ff7a6b', '#3fc4d6', '#f06fae', '#c3cf4a', '#a8b0bd', '#e0b15c'];
-export const ICONS = ['💼', '🌱', '🏠', '🛟', '⚡️', '🎯', '🚗', '🎮', '🎁', '✈️', '🎓', '🩺', '🐶', '👕', '📱', '🍔', '🏋️', '💡', '🧾', '⭐️'];
+export const ICONS = ['💼', '🌱', '🏠', '🛟', '⚡️', '🎯', '🚗', '🎮', '🎁', '✈️', '🎓', '🩺', '🐶', '👕', '📱', '🍔', '🏋️', '💡', '🧾', '⭐️', '⛽️', '🎉', '🚨'];
 
-export const STARTERS = {
-  empty: { title: 'Start empty', about: 'No envelopes. Build your own from scratch.', features: [] },
-  simple: { title: 'Simple starter', about: 'Two envelopes: Savings and Spending.', features: ['weekly'] },
+const spendable = { countsTowardSpendable: true };
+
+/** Envelopes offered during setup. All are optional, and all start at $0.00. */
+export const SUGGESTED = {
+  savings: { name: 'Savings', icon: '🌱', color: COLORS[1] },
+  spending: { name: 'Spending Power', icon: '⚡️', color: COLORS[4], ...spendable },
+  business: { name: 'Business Money', icon: '💼', color: COLORS[0], withdrawalNeeds: 'note' },
+  cushion: { name: 'Money Cushion', icon: '🛟', color: COLORS[3] },
+  bills: { name: 'Bills', icon: '🧾', color: COLORS[2] },
+  gas: { name: 'Gas', icon: '⛽️', color: COLORS[8], ...spendable },
+  food: { name: 'Food', icon: '🍔', color: COLORS[9], ...spendable },
+  fun: { name: 'Fun', icon: '🎉', color: COLORS[6], ...spendable },
+  emergency: { name: 'Emergency', icon: '🚨', color: COLORS[5] },
+};
+
+/** One-tap starting points. They only fill in the setup form, and everything can be changed afterwards. */
+export const PRESETS = {
+  empty: { title: 'Start empty', envelopes: [], features: [] },
+  simple: { title: 'Simple starter', envelopes: ['savings', 'spending'], features: [] },
   full: {
     title: 'Full example',
-    about: 'Business Money, Savings, Rent Pool, Money Cushion and Spending Power, all at $0.00.',
-    features: ['payday', 'cushion', 'payouts', 'weekly'],
+    envelopes: ['savings', 'spending', 'business', 'cushion', 'bills'],
+    features: ['payday', 'payouts', 'weekly', 'reset'],
+    overflowKey: 'business',
+    payoutName: 'Rent',
   },
 };
 
-/** The envelopes each starter makes. Every amount is $0.00 until the person fills it in. */
-export function starterEnvelopes(starter, { savingsCents = 0, poolCents = 0, poolTargetCents = 0 } = {}) {
-  const envelope = (id, name, icon, color, extra) => ({
-    id, name, icon, color, targetCents: null, countsTowardSpendable: false,
-    withdrawalNeeds: null, rule: null, balanceCents: 0, archived: false, ...extra,
-  });
-  const savings = envelope('env-savings', 'Savings', '🌱', COLORS[1], {
-    rule: { type: 'fixed', amountCents: savingsCents, capAtTarget: false, overflowToId: null },
-  });
-  const spending = (name) => envelope('env-spending', name, '⚡️', COLORS[4], {
-    countsTowardSpendable: true, rule: { type: 'remainder' },
-  });
-  if (starter === 'simple') return [savings, spending('Spending')];
-  if (starter === 'full') {
-    return [
-      envelope('env-business', 'Business Money', '💼', COLORS[0], { withdrawalNeeds: 'note' }),
-      savings,
-      envelope('env-pool', 'Rent Pool', '🏠', COLORS[2], {
-        targetCents: poolTargetCents || null,
-        rule: { type: 'fixed', amountCents: poolCents, capAtTarget: poolTargetCents > 0, overflowToId: 'env-business' },
-      }),
-      spending('Spending Power'),
-    ];
-  }
-  return [];
-}
-
 /**
  * Builds a new budget from the setup answers.
- * features: any of 'payday', 'cushion', 'payouts', 'weekly'.  payout: { name, amountCents, dayOfMonth, envelopeId } or null
+ * envelopes: [{ key, payCents, stopCents }] for suggested ones; own ones also have name, color and targetCents
+ * features:  any of 'payday', 'payouts', 'weekly', 'reset'
+ * leftoverKey gets what is left of each paycheck. overflowKey gets the extra when an envelope is full.
+ * payout: { name, amountCents, dayOfMonth, envelopeKey } or null
  */
 export function newBudget(today, {
-  starter = 'empty', features = [], paySchedule = { frequency: 'weekly', weekday: 5 }, weekStartsOn = 0, payout = null, ...amounts
+  envelopes: picked = [], features = [], leftoverKey = 'spending', overflowKey = '', payout = null,
+  paySchedule = { frequency: 'weekly', weekday: 5 }, weekStartsOn = 0, reset = { mode: 'all', amountCents: 0 },
 } = {}) {
-  const envelopes = starterEnvelopes(starter, amounts);
-  const spending = envelopes.find((e) => e.countsTowardSpendable);
-  if (features.includes('cushion')) envelopes.splice(spending ? envelopes.indexOf(spending) : 0, 0, newCushion());
+  if (!picked.length) throw new BudgetError('Pick at least one envelope, or add your own.');
+  const ids = Object.fromEntries(picked.map(({ key }) => [key, SUGGESTED[key] ? `env-${key}` : newId('env')]));
+  const envelopes = picked.map(({ key, payCents = 0, stopCents = 0, targetCents = 0, name, color }) => {
+    if (SUGGESTED[key] === undefined && !name?.trim()) throw new BudgetError('Give the envelope a name.');
+    const base = key === 'cushion' ? newCushion() : {
+      icon: '⭐️', countsTowardSpendable: false, withdrawalNeeds: null, rule: null,
+      ...(SUGGESTED[key] ?? { name: name.trim(), color }), balanceCents: 0, archived: false,
+    };
+    const target = stopCents || targetCents || null;
+    let { rule } = base;
+    if (payCents) rule = { type: 'fixed', amountCents: payCents, capAtTarget: stopCents > 0, overflowToId: key === overflowKey ? null : ids[overflowKey] ?? null };
+    if (key === leftoverKey) rule = { type: 'remainder' };
+    return { ...base, id: ids[key], targetCents: target, rule };
+  });
+  const on = (f) => features.includes(f);
   const state = {
     schemaVersion: SCHEMA_VERSION,
     isSample: false,
@@ -66,13 +73,18 @@ export function newBudget(today, {
     ].map((c) => ({ ...c, archived: false })),
     history: [],
     settings: {
-      spendingEnvelopeId: spending?.id ?? null,
+      spendingEnvelopeId: ids.spending ?? null,
       weekStartsOn,
       paySchedule,
-      features: Object.fromEntries(['payday', 'payouts', 'weekly'].map((f) => [f, features.includes(f)])),
+      features: { payday: on('payday'), payouts: on('payouts'), weekly: on('weekly'), reset: on('weekly') && on('reset') },
+      reset: { ...reset, handledWeek: null },
       lastBackupAt: null,
     },
   };
-  if (features.includes('payouts') && payout) savePayout(state, null, payout, today);
+  startReset(state, today);
+  if (on('payouts') && payout) {
+    const { envelopeKey, ...fields } = payout;
+    savePayout(state, null, { ...fields, envelopeId: ids[envelopeKey] }, today);
+  }
   return state;
 }

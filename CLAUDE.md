@@ -31,7 +31,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 |---|---|
 | `js/engine.js` | Every money rule. No screen or storage code. |
 | `js/money.js`, `js/dates.js` | Cents and calendar-date helpers |
-| `js/seed.js` | The three starters and `newBudget()`, all at $0.00 |
+| `js/seed.js` | Suggested envelopes, presets and `newBudget()`, all at $0.00 |
 | `js/vault.js` | Passcode rules, encryption, wrong-passcode delays |
 | `js/store.js` | Saves the encrypted record in IndexedDB |
 | `js/gate.js` | Setup and lock screens, feature names, schedule fields |
@@ -43,14 +43,19 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - Every change goes through `commit()` in `app.js`: change a copy, encrypt and save it, then show it.
 - Data on disk and in backups is always encrypted (AES-256-GCM, PBKDF2-SHA-256 key from the passcode). The passcode is
   never stored. The key and the readable data exist only in memory while unlocked; `lock()` drops both.
-- First run: passcode, starter (empty, simple, full), features and amounts, encrypted backup, and only then is anything saved.
-- Features: `payday`, `payouts` and `weekly` are flags in `settings.features`. `cushion` is on while an envelope marked
+- First run: passcode, pick-and-mix setup, encrypted backup, and only then is anything saved.
+- Setup is one form: tick suggested envelopes or add your own, then turn on extras. At least one envelope is needed, but
+  no particular one. The presets (empty, simple, full) only fill in the form. `syncSetup()` keeps its menus matched to the ticks.
+- `settings.spendingEnvelopeId` (where purchases come out of) can be null. Every screen must cope with that.
+- Features: `payday`, `payouts`, `weekly` and `reset` are flags in `settings.features`. `cushion` is on while an envelope marked
   `cushion` is active. Check them with `hasFeature()` and change them with `setFeature()`. Off keeps the settings for later.
 - Pay schedules (weekly, biweekly, semimonthly, monthly) are in `js/dates.js`. They only show the next payday; a paycheck
   can be entered on any date.
 - Recurring payouts have a name, amount, day (31 means the last day of short months) and envelope. They catch up after the
   app was closed, but never charge for time before they were added, changed or switched on.
 - In forms, `data-when="field:value|value"` shows a part only while that field has one of those values.
+- Weekly reset: `weeklyLeftover()` finds a finished week and `settleLeftover()` answers it. Nothing moves without a yes. Money
+  that arrived after the week ended is not leftover. Both sides of a move share a `groupId` and are canceled together.
 - Envelopes are all the same type. Never write code that checks for a specific envelope's name or id.
   Differences are fields: `rule` (`fixed`, `ask`, `remainder` or null), `targetCents`, `withdrawalNeeds`, and so on.
 - History is never deleted, except by Reset or Restore. Edits keep the old values; canceled entries stay at $0.00.
@@ -58,14 +63,15 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   and on restore. Phones in use hold older data, so keep every old step and test it.
 
 ## Decisions made in Stage 1
-- In the starters, only the spending envelope counts as spendable. Each envelope can be switched in Settings.
+- Spending Power, Gas, Food and Fun start as spendable. Each envelope can be switched in Settings.
 - If a capped envelope needs less than its payday amount to reach its target, it takes that much and the rest goes to its overflow envelope.
-- The budget week only affects the spending summary. It never moves or clears money.
+- The weekly reset is off by default and after an update. Only the Full example preset turns it on.
+- Several missed weeks are asked about once. Closing the question leaves a reminder on Home.
 - The cushion can't be switched off while it holds money, so no balance disappears from view.
 - Purchases and withdrawals may go below zero only after a warning. Recurring payouts always post, with a shortfall warning.
 
 ## Stage plan
-- **Stage 1 (built):** envelopes, optional features, payday split, recurring payouts, spending log, history, offline install,
+- **Stage 1 (built):** envelopes, optional features, payday split, recurring payouts, weekly reset, spending log, history, offline install,
   passcode lock, encrypted storage and backups.
 - **Stage 2 (not started):** debts, Pay in 4 and installment plans, loans, bill pay-on rules, Google Calendar links.
   Where they plug in: `scheduledPayouts` (a list of recurring payouts), the `type` and `source` of history entries,

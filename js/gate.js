@@ -1,8 +1,9 @@
 // Screens shown before the budget opens: first-run setup and the lock screen.
 
 import { h } from './html.js';
+import { toInput } from './money.js';
 import { WEEKDAYS, ordinal } from './dates.js';
-import { STARTERS, starterEnvelopes } from './seed.js';
+import { COLORS, PRESETS, SUGGESTED } from './seed.js';
 
 const error = h`<p class="error" role="alert"></p>`;
 
@@ -30,11 +31,6 @@ export const welcome = () => h`<h1>Create your passcode</h1>
 
 const cancel = (restart) => (restart ? h`<button type="button" class="btn" data-act="setup-cancel">Keep my current budget</button>` : '');
 
-export const choose = (restart) => h`<h1>How do you want to start?</h1>
-  <ul class="rows">${Object.entries(STARTERS).map(([id, s]) => h`<li><button class="row" data-act="setup-starter" data-id="${id}">
-    <span class="grow"><strong class="title">${s.title}</strong><span class="sub">${s.about}</span></span><span aria-hidden="true">›</span></button></li>`)}</ul>
-  <p class="muted small" style="margin:12px 0">You can rename, add or archive envelopes any time.</p>${cancel(restart)}`;
-
 const money = (name, label, hint) => h`<label class="field"><span>${label}</span>
   <input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0.00">${hint ? h`<small>${hint}</small>` : ''}</label>`;
 export const weekdayOptions = (selected) => WEEKDAYS.map((d, i) => h`<option value="${i}" ${i === selected ? h`selected` : ''}>${d}</option>`);
@@ -59,36 +55,66 @@ export const FEATURES = {
   cushion: ['Money Cushion', 'An envelope for emergencies. With payday rules on, it asks how much to add each time.'],
   payouts: ['Recurring payouts', 'Take a set amount out of an envelope each month, such as rent or a subscription.'],
   weekly: ['Weekly spending', 'See what you spent this week. The count starts over on a day you choose.'],
+  reset: ['Weekly reset', 'When a budget week ends, offers to move unspent money into Money Cushion. It always asks first.'],
 };
 
-const toggle = (id, on, details) => h`<div class="card"><label class="check"><input type="checkbox" name="${id}" ${on ? h`checked` : ''}>
+const toggle = (id, details) => h`<div class="card"><label class="check"><input type="checkbox" name="${id}">
     <span><strong>${FEATURES[id][0]}</strong><br><span class="muted small">${FEATURES[id][1]}</span></span></label>
-  ${details ? h`<div class="stack" style="margin-top:12px" data-when="${id}:on">${details}</div>` : ''}</div>`;
+  <div class="stack" style="margin-top:12px" data-when="${id}:on">${details}</div></div>`;
 
-export function setup(starter, restart, today) {
-  const on = STARTERS[starter].features;
-  const envelopes = starterEnvelopes(starter);
-  const full = starter === 'full';
-  return h`<h1>What do you want to use?</h1>
-    <form data-form="setup" novalidate>
-      <p class="muted" style="margin-bottom:14px">Turn on only what you need. You can change all of this later in Settings. Your answers stay on this device, encrypted.</p>
-      ${toggle('payday', on.includes('payday'), h`${scheduleFields({ frequency: 'weekly' }, today)}
-        ${envelopes.length ? money('savings', 'Savings, each payday') : ''}
-        ${full ? h`${money('pool', 'Rent Pool, each payday')}${money('poolTarget', 'Rent Pool target', 'When the pool is full, extra goes to Business Money.')}` : ''}
-        ${envelopes.length ? '' : h`<p class="muted small">After you add envelopes, open each one in Settings to choose what it gets.</p>`}`)}
-      ${toggle('cushion', on.includes('cushion'))}
-      ${toggle('payouts', on.includes('payouts'), envelopes.length ? h`
-        <label class="field"><span>What is it for?</span><input name="payoutName" maxlength="40" autocomplete="off" placeholder="Name" value="${full ? 'Rent' : ''}"></label>
-        ${money('payoutAmount', 'Amount each month')}${dayField('payoutDay', 'Day of the month', 1)}
-        <label class="field"><span>Comes out of</span><select name="payoutFrom">
-          ${envelopes.map((e) => h`<option value="${e.id}" ${e.id === 'env-pool' ? h`selected` : ''}>${e.name}</option>`)}</select>
-          <small>${full ? '' : 'Leave the name blank to skip this. '}You can add more payouts in Settings.</small></label>`
-        : h`<p class="muted small">Add an envelope first, then add payouts in Settings.</p>`)}
-      ${toggle('weekly', on.includes('weekly'), h`<label class="field"><span>Weeks start on</span><select name="weekStartsOn">${weekdayOptions(0)}</select></label>`)}
-      <div class="stack" style="margin-top:16px">${error}
-        <button class="btn main">${restart ? 'Replace my budget' : 'Continue'}</button>
-        <button type="button" class="btn" data-act="setup-back">Back</button>${cancel(restart)}</div></form>`;
-}
+export const resetFields = (reset) => h`
+  <label class="field"><span>How much should it offer to move?</span><select name="resetMode">
+    <option value="all">Everything left over</option><option value="fixed" ${reset.mode === 'fixed' ? h`selected` : ''}>A set amount</option></select></label>
+  <label class="field" data-when="resetMode:fixed"><span>Up to</span>
+    <input name="resetAmount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${reset.amountCents ? toInput(reset.amountCents) : ''}"></label>
+  <p class="muted small">Start your week on payday, so a new paycheck isn’t counted as leftover. If one paycheck has to last longer than a week, choose a set amount.</p>`;
+
+/** One tickable envelope. `key` is a suggested one's name, or own0, own1... for the person's own. */
+export const envelopeTick = (key, { name, icon, color }, on) => h`<li><label class="row"><input type="checkbox" class="tick" name="has-${key}" value="${key}" data-envelope="${name}" ${on ? h`checked` : ''}>
+  <span class="icon" style="--c:${color}" aria-hidden="true">${icon}</span><span class="grow">${name}</span></label></li>`;
+
+export const envelopePay = (key, name) => (key === 'cushion'
+  ? h`<p class="muted small" data-pay="${key}">${name} asks how much to add each payday.</p>`
+  : h`<div class="pair" data-pay="${key}">${money(`pay-${key}`, `${name}, each payday`)}${money(`stop-${key}`, 'Stop when it has')}</div>`);
+
+/** Options for "which envelope" menus, limited to the ones ticked. */
+export const pickedOptions = (picked, selected, empty) => h`${empty ? h`<option value="">${empty}</option>` : ''}
+  ${picked.map(({ key, name }) => h`<option value="${key}" ${key === selected ? h`selected` : ''}>${name}</option>`)}`;
+
+const pickMenu = (name, label, prefer, empty, hint) => h`<label class="field"><span>${label}</span>
+  <select name="${name}" data-picked data-prefer="${prefer}" data-empty="${empty}"></select>${hint ? h`<small>${hint}</small>` : ''}</label>`;
+
+export const colorPicker = (colors, selected) => h`<fieldset><legend>Color</legend><div class="picker">
+  ${[...new Set([...colors, selected])].map((c) => h`<label><input type="radio" name="color" value="${c}" aria-label="Color ${c}" ${c === selected ? h`checked` : ''}>
+    <span class="swatch" style="--c:${c}"></span></label>`)}</div></fieldset>`;
+
+export const setup = (restart, today) => h`<h1>Pick your envelopes</h1>
+  <form data-form="setup" novalidate>
+    <p class="muted">Tick what you want and leave the rest. You can change everything later in Settings. Your answers stay on this device, encrypted.</p>
+    <h2>Quick start</h2>
+    <div class="presets">${Object.entries(PRESETS).map(([id, p]) => h`<button type="button" class="btn" data-act="preset" data-id="${id}" aria-pressed="false">${p.title}</button>`)}</div>
+    <h2>Envelopes</h2>
+    <ul class="rows" id="ticks">${Object.entries(SUGGESTED).map(([key, e]) => envelopeTick(key, e, false))}</ul>
+    <button type="button" class="btn" style="margin-top:12px" data-act="add-own">Add my own</button>
+    <h2>Extras</h2>
+    ${toggle('payday', h`${scheduleFields({ frequency: 'weekly' }, today)}
+      <p class="muted small">Amounts are optional. Leave one blank to add nothing on payday.</p>
+      <div class="stack" id="pays">${Object.entries(SUGGESTED).map(([key, e]) => envelopePay(key, e.name))}</div>
+      ${pickMenu('leftoverKey', 'Whatever is left goes to', 'spending', 'Decide later')}
+      ${pickMenu('overflowKey', 'When an envelope is full, extra goes to', '', 'Whatever gets the leftovers')}`)}
+    ${toggle('payouts', h`<label class="field"><span>What is it for?</span><input name="payoutName" maxlength="40" autocomplete="off" placeholder="Name"></label>
+      ${money('payoutAmount', 'Amount each month')}${dayField('payoutDay', 'Day of the month', 1)}
+      ${pickMenu('payoutFrom', 'Comes out of', 'bills', '', 'Leave the name blank to skip this. You can add more payouts in Settings.')}`)}
+    ${toggle('weekly', h`<label class="field"><span>Weeks start on</span><select name="weekStartsOn">${weekdayOptions(0)}</select></label>
+      <label class="check"><input type="checkbox" name="reset"><span>${FEATURES.reset[0]}<br><span class="muted small">${FEATURES.reset[1]}</span></span></label>
+      <div class="stack" data-when="reset:on">${resetFields({ mode: 'all', amountCents: 0 })}
+        <p class="muted small">It needs Spending Power and Money Cushion. Without them, your money stays where it is.</p></div>`)}
+    <div class="stack" style="margin-top:16px">${error}
+      <button class="btn main">${restart ? 'Replace my budget' : 'Continue'}</button>${cancel(restart)}</div></form>`;
+
+export const ownSheet = (index) => h`<label class="field"><span>Name</span><input name="name" maxlength="40" autocomplete="off"></label>
+  ${colorPicker(COLORS, COLORS[index % COLORS.length])}
+  ${money('target', 'Target (optional)')}${error}<button class="btn main">Add envelope</button>`;
 
 export const firstBackup = (exported) => h`<h1>Save a backup first</h1>
   <div class="card stack"><p>Encryption turns on after you save an encrypted backup file. Keep it somewhere other than this phone, such as your computer.</p>

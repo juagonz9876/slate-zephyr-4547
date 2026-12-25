@@ -5,18 +5,15 @@ import { addDays, monthOf, weekday } from '../js/dates.js';
 import { newBudget } from '../js/seed.js';
 
 export const FULL = {
-  starter: 'full', features: ['payday', 'cushion', 'payouts', 'weekly'], paySchedule: { frequency: 'weekly', weekday: 5 }, weekStartsOn: 5,
-  savingsCents: 4000, poolCents: 5000, poolTargetCents: 20000,
-  payout: { name: 'Rent', amountCents: 20000, dayOfMonth: 1, envelopeId: 'env-pool' },
+  envelopes: [
+    { key: 'savings', payCents: 4000 }, { key: 'spending' }, { key: 'business' }, { key: 'cushion' },
+    { key: 'bills', payCents: 5000, stopCents: 20000 },
+  ],
+  features: ['payday', 'payouts', 'weekly'], overflowKey: 'business', weekStartsOn: 5,
+  payout: { name: 'Rent', amountCents: 20000, dayOfMonth: 1, envelopeKey: 'bills' },
 };
 
-/** Full example with fixed ids, so tests can name the cushion. */
-export function fullBudget(today, changes = {}) {
-  const state = newBudget(today, { ...FULL, ...changes });
-  const cushion = state.envelopes.find((e) => e.cushion);
-  if (cushion) cushion.id = 'env-cushion';
-  return state;
-}
+export const fullBudget = (today, changes = {}) => newBudget(today, { ...FULL, ...changes });
 
 const PURCHASES = [
   [1, 1145, 'cat-food', 'Burrito bowl after work'],
@@ -35,7 +32,7 @@ export function sampleState(today) {
     deposit(state, { envelopeId, amountCents, date: start, note: 'Starting balance', today });
   open('env-business', 11000);
   open('env-savings', 21000);
-  open('env-pool', 20000);
+  open('env-bills', 20000);
   open('env-cushion', 10000);
   open('env-spending', 6000);
   for (let date = addDays(start, 1), week = 0; date <= today; date = addDays(date, 1)) {

@@ -167,3 +167,8 @@ dialog h2 { margin: 0; }
 .covered main, .covered dialog { visibility: hidden; }
 nav:empty { display: none; }
 [hidden] { display: none !important; }
+.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.presets .btn { padding: 8px 6px; font-size: 15px; line-height: 1.25; }
+.presets [aria-pressed=true] { background: var(--paper); color: var(--ink); }
+.tick { width: 26px; height: 26px; flex: none; accent-color: var(--paper); }
+.pair { align-items: flex-end; }
