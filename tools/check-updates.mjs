@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SCHEMA_VERSION } from '../js/engine.js';
 import { openBrowser, serve } from './browser.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -87,7 +88,9 @@ async function check({ version, commit, state, backup, passcode }, port) {
     ok('no page errors', page.errors.length === 0 || page.errors);
 
     // An update that can't work must leave everything as it is.
-    for (const [what, damage] of [['damaged data', 's.envelopes[0].balanceCents+=1'], ['data from a newer version', 's.schemaVersion=99']]) {
+    const problems = [['data from a newer version', 's.schemaVersion=99']];
+    if (state.schemaVersion < SCHEMA_VERSION) problems.push(['an update step that fails', 's.envelopes[0].balanceCents+=1']);
+    for (const [what, damage] of problems) {
       const kept = await run(`const V=await import('/js/vault.js');const s=${JSON.stringify(state)};${damage};await wipe();const b=await V.seal(JSON.stringify(s),await V.createKey('${passcode}'));await put('vault',b);return JSON.stringify(b)`);
       await load();
       ok(`${what}: a clear message, and nothing is overwritten`, await run(`q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>/data is safe/.test(q('h1').textContent));await w(200);
