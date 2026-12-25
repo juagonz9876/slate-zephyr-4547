@@ -7,10 +7,10 @@ import { h } from './html.js';
 import { formatMoney, parseMoney } from './money.js';
 import { showDate, todayISO, weekOf } from './dates.js';
 import { read, write } from './store.js';
-import { COLORS, ICONS, emptyState, sampleState } from './seed.js';
+import { COLORS, ICONS, newBudget } from './seed.js';
 import { createKey, openWithKey, openWithPasscode, readBox, seal, waitMs } from './vault.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const IDLE_MS = 2 * 60 * 1000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -68,8 +68,31 @@ function go(to) {
 function showGate(screen) {
   gate = screen;
   main.innerHTML = screen;
+  syncForm(main);
   $('#tabs').innerHTML = '';
   scrollTo(0, 0);
+}
+
+function leaveSetup() {
+  gate = null;
+  firstRun = {};
+  render();
+  scrollTo(0, 0);
+}
+
+/** Shows only the parts of a form that apply to what is picked right now. */
+function syncForm(root) {
+  for (const part of root.querySelectorAll('[data-when]')) {
+    const [name, values] = part.dataset.when.split(':');
+    const field = $(`[name="${name}"]`, root);
+    const value = field.type === 'checkbox' ? (field.checked ? 'on' : 'off') : field.value;
+    part.hidden = !values.split('|').includes(value);
+  }
+}
+
+/** The week shown in Spending: this week, or everything when weekly spending is off. */
+function resetWeek() {
+  filter.week = B.hasFeature(state, 'weekly') ? weekOf(today, state.settings.weekStartsOn).start : '';
 }
 
 function render() {
@@ -77,18 +100,18 @@ function render() {
   const [screen, id] = route().split('/');
   const draw = {
     home: () => V.home(state, today),
-    payday: () => V.payday(state, payForm, payForm.step === 'amount' ? null : B.previewPayday(state, payForm), today),
+    payday: () => B.hasFeature(state, 'payday') && V.payday(state, payForm, payForm.step === 'amount' ? null : B.previewPayday(state, payForm), today),
     spending: () => V.spending(state, filter, today),
     settings: () => V.settings(state, today, VERSION),
     envelope: () => V.envelope(state, id, today, limit),
   }[screen];
   try {
-    main.innerHTML = draw ? draw() : V.home(state, today);
+    main.innerHTML = draw?.() || V.home(state, today);
   } catch (error) {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(screen === 'envelope' ? 'home' : screen);
+  $('#tabs').innerHTML = V.tabBar(state, screen === 'envelope' ? 'home' : screen);
 }
 
 let toastTimer;
@@ -109,7 +132,7 @@ function openBudget(nextState, nextSession) {
   firstRun = {};
   lastActive = Date.now();
   today = todayISO();
-  filter.week = weekOf(today, state.settings.weekStartsOn).start;
+  resetWeek();
   tabs?.postMessage('opened');
   render();
   scrollTo(0, 0);
@@ -117,8 +140,9 @@ function openBudget(nextState, nextSession) {
 
 /** Forgets the key and the data, and clears them off the screen. */
 function lock() {
-  if (!session || gate) return;
+  if (!session) return;
   session = null;
+  firstRun = {};
   state = null;
   payForm = newPayForm();
   Object.assign(filter, { search: '', week: null, categoryId: '' });
@@ -158,7 +182,7 @@ async function unlock(passcode) {
   await write('attempts', { count: (attempts?.count ?? 0) + 1, at: Date.now() });
   try {
     const opened = await openWithPasscode(await read('vault'), passcode);
-    const saved = JSON.parse(opened.text);
+    const saved = B.upgrade(JSON.parse(opened.text));
     await write('attempts', null);
     openBudget(saved, opened.session);
   } catch (error) {
@@ -182,12 +206,32 @@ async function newKeyFrom(data) {
   return createKey(data.get('passcode'));
 }
 
-function readSetup(data) {
-  const cents = (key) => (data.get(key).trim() ? amountFrom(data, key) : 0);
+function readSchedule(data) {
+  const frequency = data.get('frequency');
+  const day = (key) => Number(data.get(key));
   return {
-    paydayWeekday: Number(data.get('paydayWeekday')), savingsCents: cents('savings'), rentCents: cents('rent'),
-    rentTargetCents: cents('rentTarget'), payoutCents: cents('payout'), payoutName: data.get('payoutName'),
-  };
+    weekly: { frequency, weekday: day('payWeekday') },
+    biweekly: { frequency, anchor: data.get('payAnchor') },
+    semimonthly: { frequency, days: [day('payDay1'), day('payDay2')] },
+    monthly: { frequency, days: [day('payDay1')] },
+  }[frequency];
+}
+
+/** Turns the setup form into a new budget. Anything switched off is ignored, even if it was filled in. */
+function readSetup(data, starter) {
+  const features = Object.keys(G.FEATURES).filter((f) => data.has(f));
+  const cents = (key) => (data.get(key)?.trim() ? amountFrom(data, key) : 0);
+  const answers = { starter, features };
+  if (data.has('weekly')) answers.weekStartsOn = Number(data.get('weekStartsOn'));
+  if (data.has('payday')) Object.assign(answers, { savingsCents: cents('savings'), poolCents: cents('pool'), poolTargetCents: cents('poolTarget') });
+  if (data.has('payouts') && data.has('payoutName')) {
+    const name = data.get('payoutName').trim();
+    const amountCents = cents('payoutAmount');
+    if (name || amountCents) answers.payout = { name, amountCents, dayOfMonth: Number(data.get('payoutDay')), envelopeId: data.get('payoutFrom') };
+  }
+  const next = newBudget(today, answers);
+  if (data.has('payday')) B.setPaySchedule(next, readSchedule(data));
+  return next;
 }
 
 /** The encrypted file is made ahead of the tap, because iPhones only allow sharing right after one. */
@@ -212,6 +256,7 @@ function openSheet(title, body, onSubmit) {
     <form class="stack" data-form="sheet" novalidate>${body}</form>`;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
+  syncForm(sheet);
 }
 const closeSheet = () => sheet.open && sheet.close();
 sheet.addEventListener('close', () => { onSheetClose?.(); onSheetClose = null; onSheetSubmit = null; });
@@ -321,12 +366,13 @@ const actions = {
   'edit-envelope'({ id }) {
     const env = id ? B.getEnvelope(state, id) : { name: '', icon: ICONS[5], color: COLORS[5], targetCents: null, countsTowardSpendable: false, withdrawalNeeds: null, rule: null };
     openSheet(id ? `Edit ${env.name}` : 'Add envelope', V.envelopeSheet(state, env, COLORS, ICONS), async (data) => {
-      const type = data.get('ruleType');
+      const type = data.get('ruleType'); // missing while payday rules are off, so the old rule is kept
+      const kept = env.rule?.capAtTarget && !data.get('target').trim() ? { ...env.rule, capAtTarget: false } : env.rule;
       const fields = {
         name: data.get('name'), icon: data.get('icon'), color: data.get('color'),
         targetCents: data.get('target').trim() ? amountFrom(data, 'target') : null,
         countsTowardSpendable: data.has('spendable'), withdrawalNeeds: data.get('needs') || null,
-        rule: type === 'none' ? null : type !== 'fixed' ? { type } : {
+        rule: type === null ? kept : type === 'none' ? null : type !== 'fixed' ? { type } : {
           type, amountCents: amountFrom(data, 'ruleAmount'), capAtTarget: data.has('cap'), overflowToId: data.get('overflow') || null,
         },
       };
@@ -351,17 +397,36 @@ const actions = {
     });
   },
   'edit-payout'({ id }) {
-    const payout = state.scheduledPayouts.find((p) => p.id === id);
-    openSheet('Edit monthly payout', V.payoutSheet(state, payout, today), async (data) => {
-      const fields = { name: data.get('name').trim(), amountCents: amountFrom(data) };
-      if (!fields.name) throw new B.BudgetError('Give the payout a name.');
+    const payout = id ? state.scheduledPayouts.find((p) => p.id === id) : { name: '', amountCents: 0, dayOfMonth: 1, envelopeId: null };
+    openSheet(id ? 'Edit recurring payout' : 'Add recurring payout', V.payoutSheet(state, payout), async (data) => {
+      const fields = { name: data.get('name'), amountCents: amountFrom(data), dayOfMonth: Number(data.get('dayOfMonth')), envelopeId: data.get('envelopeId') };
       if (!fields.amountCents) throw new B.BudgetError('Enter an amount above $0.00.');
-      await finish((s) => Object.assign(s.scheduledPayouts.find((p) => p.id === id), fields), 'Payout saved');
+      const { lastAppliedMonth, dayOfMonth } = tryOut((s) => B.savePayout(s, id, fields, today));
+      await finish((s) => B.savePayout(s, id, fields, today), `Saved. Next: ${showDate(B.nextPayoutDate({ lastAppliedMonth, dayOfMonth }), today)}`);
+    });
+  },
+  async 'delete-payout'({ id }) {
+    const { name } = state.scheduledPayouts.find((p) => p.id === id);
+    const yes = await ask(`Delete ${name}?`, 'It won’t be taken out again. What it already took out stays in history.', 'Delete payout', true);
+    if (yes) await finish((s) => B.deletePayout(s, id), 'Payout deleted');
+  },
+  'edit-schedule'() {
+    openSheet('Pay schedule', V.scheduleSheet(state, today), async (data) => {
+      const schedule = readSchedule(data);
+      await finish((s) => B.setPaySchedule(s, schedule), 'Pay schedule saved');
     });
   },
 
-  'first-setup': () => showGate(G.setup()),
-  'first-sample': () => firstBackup(sampleState(today)),
+  'setup-starter'({ id }) {
+    firstRun.starter = id;
+    showGate(G.setup(id, !!session, today));
+  },
+  'setup-back': () => showGate(G.choose(!!session)),
+  'setup-cancel': leaveSetup,
+  async 'setup-again'() {
+    const yes = await ask('Set up again?', 'You’ll choose a new starting setup. Nothing changes until the last step, which replaces your envelopes, balances and history. Save a backup first if you might want them later.', 'Choose a setup');
+    if (yes) showGate(G.choose(true));
+  },
   async 'first-export'() {
     if (await exportFile(firstRun.file)) showGate(G.firstBackup(true));
   },
@@ -394,17 +459,6 @@ const actions = {
     toast('Encrypted backup saved');
   },
   async reset() {
-    if (state.isSample) {
-      openSheet('Your numbers', h`${G.setupFields()}<p class="muted small">Saving clears the sample data and anything you added.</p>
-        <p class="error" role="alert"></p><button class="btn main">Clear sample data and save</button>`, async (data) => {
-        const next = emptyState(today, readSetup(data));
-        await finish((s) => replace(s, next), 'Ready for your real numbers');
-        payForm = newPayForm();
-        filter.week = weekOf(today, state.settings.weekStartsOn).start;
-        go('home');
-      });
-      return;
-    }
     const yes = await ask('Reset to empty?', 'This permanently deletes every balance and all your history. Back up first if you might want it later.', 'Reset to empty', true);
     if (!yes) return;
     await finish((s) => B.resetToEmpty(s, today), 'Ready for your real numbers');
@@ -452,9 +506,18 @@ const forms = {
   async 'first-passcode'(data) {
     if (data.get('passcode') === data.get('again') && !data.has('understood')) throw new B.BudgetError('Tick “I understand” to continue.');
     firstRun = { session: await newKeyFrom(data) };
-    showGate(G.choose());
+    showGate(G.choose(false));
   },
-  'first-setup': (data) => firstBackup(emptyState(today, readSetup(data))),
+  async setup(data) {
+    const next = readSetup(data, firstRun.starter);
+    if (!session) { await firstBackup(next); return; }
+    await commit((s) => replace(s, next)); // setting up again: encryption is already on
+    payForm = newPayForm();
+    resetWeek();
+    location.hash = 'home';
+    leaveSetup();
+    toast('Your new budget is ready');
+  },
   'pay-amount'(data) {
     const payCents = amountFrom(data);
     const date = data.get('date');
@@ -519,11 +582,19 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', async (event) => {
   const el = event.target;
   try {
-    if (el.name === 'ruleType') $('[data-fixed]', sheet).hidden = el.value !== 'fixed';
+    if (el.form && el.name) syncForm(el.form);
+    if (el.dataset.feature) {
+      const { feature } = el.dataset;
+      try { await commit((s) => B.setFeature(s, feature, el.checked, today)); } finally { render(); }
+      payForm = newPayForm();
+      resetWeek();
+      toast(el.checked ? 'Turned on' : 'Turned off');
+    }
     if (el.dataset.setting) {
       const key = el.dataset.setting;
-      await commit((s) => { s.settings[key] = key === 'spendingEnvelopeId' ? el.value : Number(el.value); });
-      filter.week = weekOf(today, state.settings.weekStartsOn).start;
+      await commit((s) => { s.settings[key] = key === 'spendingEnvelopeId' ? el.value || null : Number(el.value); });
+      resetWeek();
+      if (route() === 'spending') render();
       toast('Saved');
     }
     if ('restore' in el.dataset && el.files[0]) await restore(el.files[0]);
@@ -559,12 +630,12 @@ async function confirmRestore(next) {
     `It has ${next.history.length} history entries${newest ? `, the latest from ${showDate(newest.date, today)}` : ''}. What’s in the app now will be replaced.`, 'Restore backup');
   if (!yes) return;
   await finish((s) => replace(s, next), 'Backup restored');
-  filter.week = weekOf(today, state.settings.weekStartsOn).start;
+  resetWeek();
   payForm = newPayForm();
   await catchUp();
 }
 
-/** Posts rent that came due while the app was closed, and says so. */
+/** Posts payouts that came due while the app was closed, and says so. */
 async function catchUp() {
   if (!state) return;
   if (!B.runScheduledPayouts(structuredClone(state), today).length) return;
@@ -572,7 +643,7 @@ async function catchUp() {
   render();
   const short = posted.filter((p) => p.shortfallCents);
   if (!short.length) { toast(`${posted[0].note} was taken out`); return; }
-  openSheet('Monthly payout came up short', h`${short.map((p) => h`<p><strong>${p.note}</strong> on ${showDate(p.date, today)} was
+  openSheet('A payout came up short', h`${short.map((p) => h`<p><strong>${p.note}</strong> on ${showDate(p.date, today)} was
     ${formatMoney(-p.amountCents)}, but ${B.getEnvelope(state, p.envelopeId).name} was short by <strong class="bad">${formatMoney(p.shortfallCents)}</strong>.</p>`)}
     <p class="muted">It was still taken out, so the envelope is below zero until you add money.</p>
     <button type="button" class="btn main" data-act="close">OK</button>`);
@@ -580,13 +651,13 @@ async function catchUp() {
 
 addEventListener('hashchange', () => { limit = 50; closeSheet(); render(); scrollTo(0, 0); });
 
-// Coming back to the app on a later day: refresh the date and check the rent.
+// Coming back to the app on a later day: refresh the date and check payouts.
 document.addEventListener('visibilitychange', async () => {
   document.body.classList.toggle('covered', document.hidden);
   if (!document.hidden) lockIfIdle();
   if (document.hidden || !state || todayISO() === today) return;
   today = todayISO();
-  filter.week = weekOf(today, state.settings.weekStartsOn).start;
+  resetWeek();
   if (payForm.step === 'amount' && !payForm.payText) payForm = newPayForm();
   if (!sheet.open) { render(); }
   try { await catchUp(); } catch (error) { toast(explain(error)); }

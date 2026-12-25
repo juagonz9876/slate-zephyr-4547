@@ -49,3 +49,51 @@ export function shortDate(iso) {
   const [, m, d] = iso.split('-').map(Number);
   return `${MONTHS[m - 1]} ${d}`;
 }
+
+export function previousMonth(month) {
+  const [y, m] = month.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;
+}
+
+/** A day in a month. Day 31 becomes the last day in shorter months. */
+export function dayIn(month, day) {
+  const last = Number(addDays(`${nextMonth(month)}-01`, -1).slice(8));
+  return `${month}-${pad(Math.min(day, last))}`;
+}
+
+export function ordinal(n) {
+  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
+  return `${n}${tail}`;
+}
+
+// ---------- Pay schedules ----------
+//   { frequency: 'weekly', weekday }        { frequency: 'biweekly', anchor }  anchor = any one payday
+//   { frequency: 'semimonthly', days: [a, b] }   { frequency: 'monthly', days: [a] }
+
+export function isSchedule(s) {
+  const day = (d) => Number.isInteger(d) && d >= 1 && d <= 31;
+  switch (s?.frequency) {
+    case 'weekly': return Number.isInteger(s.weekday) && s.weekday >= 0 && s.weekday <= 6;
+    case 'biweekly': return isDate(s.anchor);
+    case 'semimonthly': return Array.isArray(s.days) && s.days.length === 2 && s.days.every(day) && s.days[0] !== s.days[1];
+    case 'monthly': return Array.isArray(s.days) && s.days.length === 1 && day(s.days[0]);
+    default: return false;
+  }
+}
+
+/** The first payday on or after a date. */
+export function nextPayday(s, today) {
+  if (s.frequency === 'weekly') return nextWeekday(today, s.weekday);
+  if (s.frequency === 'biweekly') {
+    const since = Math.round((toUTC(today) - toUTC(s.anchor)) / DAY_MS);
+    return addDays(today, ((-since % 14) + 14) % 14);
+  }
+  const month = monthOf(today);
+  return [month, nextMonth(month)].flatMap((m) => s.days.map((d) => dayIn(m, d))).sort().find((d) => d >= today);
+}
+
+export function describeSchedule(s) {
+  if (s.frequency === 'weekly') return `every ${WEEKDAYS[s.weekday]}`;
+  if (s.frequency === 'biweekly') return `every other ${WEEKDAYS[weekday(s.anchor)]}`;
+  return `on the ${[...s.days].sort((a, b) => a - b).map(ordinal).join(' and ')} of each month`;
+}

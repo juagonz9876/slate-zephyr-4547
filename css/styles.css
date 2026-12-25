@@ -166,3 +166,4 @@ dialog h2 { margin: 0; }
 /* Hides amounts in the app switcher, and the tabs while locked */
 .covered main, .covered dialog { visibility: hidden; }
 nav:empty { display: none; }
+[hidden] { display: none !important; }

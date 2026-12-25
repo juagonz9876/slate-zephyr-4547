@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BudgetError, readState } from '../js/engine.js';
-import { sampleState } from '../js/seed.js';
+import { sampleState } from './sample.mjs';
 import { createKey, delayMs, ITERATIONS, openWithKey, openWithPasscode, passcodeProblem, readBox, seal, waitMs } from '../js/vault.js';
 
 const RIGHT = '481592637';

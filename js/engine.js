@@ -2,9 +2,9 @@
 // Functions change the `state` they are given; the app always passes a copy and then saves it.
 
 import { MAX_CENTS } from './money.js';
-import { isDate, monthOf, nextMonth } from './dates.js';
+import { dayIn, isDate, isSchedule, monthOf, nextMonth, previousMonth } from './dates.js';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -76,6 +76,7 @@ export function withdraw(state, { envelopeId, amountCents, date, note = '', toda
 export function addPurchase(state, { amountCents, date, note = '', categoryId, today }) {
   needPositive(amountCents);
   notFuture(date, today);
+  if (!state.settings.spendingEnvelopeId) fail('First choose which envelope purchases come out of.');
   if (!note.trim()) fail('Add a short note about what it went toward.');
   if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
   return addEntry(state, {
@@ -143,7 +144,7 @@ export function previewPayday(state, { payCents, date, askCents = {}, shortIds =
     let own = wanted;
     if (env.rule.capAtTarget && env.targetCents != null) {
       // A late-entered check looks at the balance on its own date too, so a pool that was
-      // already full that day still counts as full after the rent has gone out.
+      // already full that day still counts as full after a payout.
       const have = Math.max(env.balanceCents, balanceOn(state, env.id, date)) + (added[env.id] ?? 0);
       own = Math.min(wanted, Math.max(0, env.targetCents - have));
     }
@@ -223,33 +224,89 @@ export function listPaydays(state) {
   }));
 }
 
-// ---------- Monthly payouts (rent today; bills can join the same list in Stage 2) ----------
+// ---------- Recurring payouts (rent, a subscription, anything monthly) ----------
 
-/** Posts every payout that has come due, dated the day it was due. Safe to run at any time. */
+export const nextPayoutDate = (payout) => dayIn(nextMonth(payout.lastAppliedMonth), payout.dayOfMonth);
+
+/** A payout waits, without piling up, while its envelope is archived. */
+export const payoutIsPaused = (state, payout) => getEnvelope(state, payout.envelopeId).archived;
+
+/** Posts every payout that has come due, oldest first, dated the day it was due. Safe to run at any time. */
 export function runScheduledPayouts(state, today) {
-  const posted = [];
-  for (const payout of state.scheduledPayouts) {
-    let month = nextMonth(payout.lastAppliedMonth);
-    let due = `${month}-${String(payout.dayOfMonth).padStart(2, '0')}`;
-    while (due <= today) {
-      if (payout.amountCents > 0) { // $0.00 means it is not set up yet
-        const before = getEnvelope(state, payout.envelopeId).balanceCents;
-        const shortfallCents = Math.max(0, payout.amountCents - Math.max(0, before));
-        posted.push(addEntry(state, {
-          envelopeId: payout.envelopeId, amountCents: -payout.amountCents, date: due,
-          type: 'payout', note: payout.name, source: 'automatic', payoutId: payout.id, shortfallCents,
-        }));
-      }
-      payout.lastAppliedMonth = month;
-      month = nextMonth(month);
-      due = `${month}-${String(payout.dayOfMonth).padStart(2, '0')}`;
+  if (!state.settings.features.payouts) return [];
+  const due = [];
+  for (const payout of state.scheduledPayouts.filter((p) => !payoutIsPaused(state, p))) {
+    for (let date = nextPayoutDate(payout); date <= today; date = nextPayoutDate(payout)) {
+      payout.lastAppliedMonth = monthOf(date);
+      if (payout.amountCents > 0) due.push({ payout, date }); // $0.00 means it is not set up yet
     }
   }
-  return posted;
+  due.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return due.map(({ payout, date }) => {
+    const before = getEnvelope(state, payout.envelopeId).balanceCents;
+    return addEntry(state, {
+      envelopeId: payout.envelopeId, amountCents: -payout.amountCents, date,
+      type: 'payout', note: payout.name, source: 'automatic', payoutId: payout.id,
+      shortfallCents: Math.max(0, payout.amountCents - Math.max(0, before)),
+    });
+  });
 }
 
-export const nextPayoutDate = (payout) =>
-  `${nextMonth(payout.lastAppliedMonth)}-${String(payout.dayOfMonth).padStart(2, '0')}`;
+/** Makes the next payout fall after today, so nothing is charged for days already gone. */
+function startAfterToday(payout, today) {
+  if (nextPayoutDate(payout) <= today) payout.lastAppliedMonth = monthOf(today);
+}
+
+/** Adds a payout (no id) or changes one. */
+export function savePayout(state, id, { name, amountCents, dayOfMonth, envelopeId }, today) {
+  if (!name.trim()) fail('Give the payout a name.');
+  if (!isCents(amountCents) || amountCents < 0) fail('That amount is not valid.');
+  if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) fail('Pick a day from 1 to 31.');
+  if (!activeEnvelopes(state).some((e) => e.id === envelopeId)) fail('Choose which envelope it comes out of.');
+  const payout = id
+    ? state.scheduledPayouts.find((p) => p.id === id) ?? fail('That payout no longer exists.')
+    : { id: newId('payout'), lastAppliedMonth: previousMonth(monthOf(today)) };
+  Object.assign(payout, { name: name.trim(), amountCents, dayOfMonth, envelopeId });
+  startAfterToday(payout, today);
+  if (!id) state.scheduledPayouts.push(payout);
+  return payout;
+}
+
+/** Stops a payout. What it already took out stays in history. */
+export function deletePayout(state, id) {
+  state.scheduledPayouts = state.scheduledPayouts.filter((p) => p.id !== id);
+}
+
+// ---------- Optional features ----------
+
+/** The cushion feature is simply an envelope marked `cushion`: on while it is active, off while archived. */
+export const hasFeature = (state, name) => (name === 'cushion'
+  ? activeEnvelopes(state).some((e) => e.cushion)
+  : state.settings.features[name]);
+
+export function setFeature(state, name, on, today) {
+  if (name !== 'cushion') {
+    state.settings.features[name] = on;
+    if (name === 'payouts' && on) state.scheduledPayouts.forEach((p) => startAfterToday(p, today));
+    return;
+  }
+  const cushion = state.envelopes.find((e) => e.cushion);
+  if (!on) state.envelopes.filter((e) => e.cushion && !e.archived).forEach((e) => archiveEnvelope(state, e.id));
+  else if (cushion) unarchiveEnvelope(state, cushion.id);
+  else state.envelopes.push(newCushion());
+}
+
+export const newCushion = () => ({
+  id: newId('env'), name: 'Money Cushion', icon: '🛟', color: '#b48cff', targetCents: null, countsTowardSpendable: false,
+  withdrawalNeeds: 'reason', rule: { type: 'ask' }, cushion: true, balanceCents: 0, archived: false,
+});
+
+export function setPaySchedule(state, schedule) {
+  if (!isSchedule(schedule)) {
+    fail(schedule.frequency === 'biweekly' ? 'Pick the date of one of your paydays.' : 'Pick days from 1 to 31. Twice a month needs two different days.');
+  }
+  state.settings.paySchedule = schedule;
+}
 
 // ---------- Spending summary ----------
 
@@ -321,15 +378,18 @@ export function archiveEnvelope(state, id) {
   const env = getEnvelope(state, id);
   if (env.balanceCents !== 0) fail('Bring the balance to $0.00 before archiving, so no money disappears from view.');
   if (state.settings.spendingEnvelopeId === id) fail('Purchases come out of this envelope. Choose another one in Settings first.');
-  if (env.rule?.type === 'remainder') fail('This envelope gets everything left over on payday. Change its payday rule first.');
-  if (state.scheduledPayouts.some((p) => p.envelopeId === id)) fail('A monthly payout comes out of this envelope, so it can’t be archived.');
-  const feeder = activeEnvelopes(state).find((e) => e.rule?.overflowToId === id);
+  const { payday, payouts } = state.settings.features;
+  if (payday && env.rule?.type === 'remainder') fail('This envelope gets everything left over on payday. Change its payday rule first.');
+  if (payouts && state.scheduledPayouts.some((p) => p.envelopeId === id)) fail('A recurring payout comes out of this envelope. Move or delete the payout first.');
+  const feeder = payday && activeEnvelopes(state).find((e) => e.rule?.overflowToId === id);
   if (feeder) fail(`${feeder.name} sends its extra money here. Change its payday rule first.`);
   env.archived = true;
 }
 
 export function unarchiveEnvelope(state, id) {
   const env = getEnvelope(state, id);
+  const taken = env.rule?.type === 'remainder' && activeEnvelopes(state).some((e) => e.rule?.type === 'remainder');
+  if (taken && !state.settings.features.payday) env.rule = null;
   checkEnvelope(state, env);
   env.archived = false;
 }
@@ -338,7 +398,7 @@ export function unarchiveEnvelope(state, id) {
 export function resetToEmpty(state, today) {
   state.history = [];
   state.envelopes.forEach((e) => { e.balanceCents = 0; });
-  state.scheduledPayouts.forEach((p) => { p.lastAppliedMonth = monthOf(today); });
+  state.scheduledPayouts.forEach((p) => startAfterToday(p, today));
   state.isSample = false;
   state.settings.lastBackupAt = null;
 }
@@ -349,9 +409,29 @@ export function resetToEmpty(state, today) {
 export function readState(text) {
   let s;
   try { s = JSON.parse(text); } catch { fail('That backup is damaged and was not loaded.'); }
-  if (s?.schemaVersion > SCHEMA_VERSION) fail('That backup came from a newer version of the app.');
-  try { checkState(s); } catch (e) { fail(`That backup is damaged and was not loaded (${e.message}).`); }
+  try { s = upgrade(s); checkState(s); } catch (e) {
+    if (e instanceof BudgetError) throw e;
+    fail(`That backup is damaged and was not loaded (${e.message}).`);
+  }
   return s;
+}
+
+/** Brings data saved by an older version up to date. Amounts and history are not touched. */
+export function upgrade(s) {
+  if (s?.schemaVersion > SCHEMA_VERSION) fail('This data came from a newer version of the app. Update the app first.');
+  if (s?.schemaVersion !== 1) return s;
+  const { paydayWeekday, ...settings } = s.settings;
+  return {
+    ...s,
+    schemaVersion: 2,
+    // Version 1 had one fixed set of envelopes, so its cushion can be recognized by id.
+    envelopes: s.envelopes.map((e) => (e.id === 'env-cushion' ? { ...e, cushion: true } : e)),
+    settings: {
+      ...settings,
+      features: { payday: true, payouts: true, weekly: true },
+      paySchedule: { frequency: 'weekly', weekday: paydayWeekday },
+    },
+  };
 }
 
 export function checkState(s) {
@@ -368,6 +448,7 @@ export function checkState(s) {
     ok(str(e.name) && str(e.icon) && COLOR.test(e.color) && isCents(e.balanceCents), 'envelope');
     ok(typeof e.archived === 'boolean' && typeof e.countsTowardSpendable === 'boolean', 'envelope');
     ok(e.targetCents === null || isCents(e.targetCents), 'envelope target');
+    ok(e.cushion === undefined || typeof e.cushion === 'boolean', 'envelope');
     ok([null, 'note', 'reason'].includes(e.withdrawalNeeds), 'envelope');
     ok(e.rule === null || ['fixed', 'ask', 'remainder'].includes(e.rule?.type), 'payday rule');
     if (e.rule?.type === 'fixed') ok(isCents(e.rule.amountCents) && e.rule.amountCents >= 0, 'payday rule');
@@ -390,12 +471,13 @@ export function checkState(s) {
   }
   for (const e of s.envelopes) ok((sums[e.id] ?? 0) === e.balanceCents, 'balances do not match history');
   for (const p of s.scheduledPayouts) {
-    ok(id(p.id) && str(p.name) && envIds.has(p.envelopeId) && isCents(p.amountCents) && p.amountCents >= 0, 'monthly payout');
+    ok(id(p.id) && str(p.name) && envIds.has(p.envelopeId) && isCents(p.amountCents) && p.amountCents >= 0, 'recurring payout');
     ok(/^\d{4}-(0[1-9]|1[0-2])$/.test(p.lastAppliedMonth) && Number.isInteger(p.dayOfMonth)
-      && p.dayOfMonth >= 1 && p.dayOfMonth <= 28, 'monthly payout');
+      && p.dayOfMonth >= 1 && p.dayOfMonth <= 31, 'recurring payout');
   }
-  ok(s.settings && envIds.has(s.settings.spendingEnvelopeId), 'settings');
-  for (const k of ['weekStartsOn', 'paydayWeekday']) {
-    ok(Number.isInteger(s.settings[k]) && s.settings[k] >= 0 && s.settings[k] <= 6, 'settings');
-  }
+  ok(s.settings && (s.settings.spendingEnvelopeId === null || envIds.has(s.settings.spendingEnvelopeId)), 'settings');
+  ok(['payday', 'payouts', 'weekly'].every((f) => typeof s.settings.features?.[f] === 'boolean'), 'features');
+  ok(isSchedule(s.settings.paySchedule), 'pay schedule');
+  const week = s.settings.weekStartsOn;
+  ok(Number.isInteger(week) && week >= 0 && week <= 6, 'settings');
 }
