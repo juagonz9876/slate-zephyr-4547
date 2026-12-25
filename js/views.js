@@ -3,6 +3,7 @@
 import { h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import { WEEKDAYS, addDays, describeSchedule, nextPayday, shortDate, showDate } from './dates.js';
+import { welcomeText } from './welcome.js';
 import { FEATURES, LEFTOVER_CHOICES, LEVELS, lockAfterField, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
 import { MAX_DIM, MODES, THEMES, lookColors } from './theme.js';
 import {
@@ -369,6 +370,7 @@ export function settings(state, today, version, level = 'strong') {
         <button class="btn danger" data-act="reset">Reset to empty</button>`}
       <p>${state.isSample ? 'Clear the sample data and choose how to start.' : 'Or choose a new starting setup. This replaces everything, including your envelopes.'}</p>
       <button class="btn danger" data-act="setup-again">Set up again</button></div>
+    <button class="btn" style="margin-top:24px" data-act="story-replay">${welcomeText().replay}</button>
     <p class="muted small center" style="margin-top:24px">Version ${version}</p>`;
 }
 

@@ -187,6 +187,32 @@ nav:empty { display: none; }
 .tick { width: 26px; height: 26px; flex: none; accent-color: var(--paper); }
 .pair { align-items: flex-end; }
 
+/* Welcome story. It fills the screen, so the buttons stay in one place. */
+.story {
+  display: flex; flex-direction: column; text-align: center; touch-action: pan-y;
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabbar) - 44px);
+}
+.story .ends { display: flex; justify-content: space-between; }
+.story .ends .link { min-width: 44px; }
+.story svg { width: 100%; height: clamp(110px, 32dvh, 270px); margin: auto 0; flex: none; }
+.story h1 { margin: 14px 0 8px; font-size: 27px; outline: none; }
+.story p { max-width: 38ch; margin: 0 auto; }
+.story .dots { display: flex; justify-content: center; gap: 8px; margin: auto 0 0; padding: 16px 0; }
+.dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--muted); opacity: .5; }
+.dots .on { width: 24px; background: var(--link); opacity: 1; }
+.story .body { fill: var(--raised); stroke: var(--muted); stroke-width: 2; }
+.story .flap { fill: var(--line); stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
+.story .money { fill: var(--paper); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.story .mark { fill: none; stroke: var(--text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.story .money + .mark { stroke: var(--ink); }
+.story .trail { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 3 6; stroke-linecap: round; }
+.story .tick { fill: var(--good); }
+.story .tickmark { fill: none; stroke: var(--card); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: no-preference) {
+  .story :is(svg, h1, p) { animation: appear .25s ease-out; }
+  @keyframes appear { from { opacity: 0; } }
+}
+
 /* Passcodes */
 .offscreen { position: absolute !important; width: 1px !important; min-height: 1px !important; height: 1px !important; padding: 0 !important; border: 0 !important; opacity: 0; pointer-events: none; }
 .links { display: flex; gap: 22px; flex-wrap: wrap; }

@@ -18,8 +18,7 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
-  - After committing a version for upload, run `node tools/save-release.mjs` and commit the file it adds to `tests/saved`.
-    Never edit or delete those files.
+  - After committing a version for upload, run `node tools/save-release.mjs` and commit the file it adds to `tests/saved`. Never edit or delete those files.
 - **All user data stays on the device.** The app makes no network requests except for its own files.
 - **Money is stored as integer cents, never floats.** Turn text into cents only with `parseMoney`.
 - Do as much as possible without asking. If the owner must act, give exact steps.
@@ -42,6 +41,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/store.js` | Saves the records in IndexedDB. Its comments list them. |
 | `js/theme.js` | Themes and colors, and the math that keeps text readable |
 | `js/photo.js` | Shrinks and cleans a chosen photo |
+| `js/welcome.js` | The welcome story and all its words, by language |
 | `js/gate.js` | Setup and lock screens, feature names, schedule fields |
 | `js/views.js`, `js/html.js` | Data to HTML. `h` escapes every value. |
 | `js/app.js` | Taps, forms, locking, saving, payout catch-up on open |
@@ -55,7 +55,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - "Lock again after": minutes keep a non-extractable key in the `open` record until that long after the last tap. `now` and `old`
   (how it worked before 1.5, kept for those who had it) keep nothing. `lock()` erases it. Changing the lock writes all its records at once.
 - `short` and `none` use a separate backup password. Only an encrypt-only key made from it is kept. Backups never use a weak passcode.
-- First run: lock, then pick-and-mix setup. A strong passcode also needs an encrypted backup before anything is saved.
+- Welcome story: at most four screens, shown before setup only when there is no saved budget and no `welcomed` record. Settings can
+  replay it. Its words live only in `WELCOME_TEXT`; add a language there. Existing users must never be shown it on their own.
+- First run: story, lock, then pick-and-mix setup. A strong passcode also needs an encrypted backup before anything is saved.
 - Backup reminder: `backupDue()`. Lock and reminder settings belong to the device, so a restore keeps the device's own.
 - Setup is one form: tick suggested envelopes or add your own, then turn on extras. At least one envelope is needed, but
   no particular one. The presets (empty, simple, full) only fill in the form. `syncSetup()` keeps its menus matched to the ticks.
@@ -95,5 +97,4 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Stage 1 (built):** envelopes, optional features, payday split, recurring payouts, budget periods, leftover money, spending log, history, appearance, offline install,
   passcode lock, encrypted storage and backups.
 - **Stage 2 (not started):** debts, Pay in 4 and installment plans, loans, bill pay-on rules, Google Calendar links.
-  Where they plug in: `scheduledPayouts` (a list of recurring payouts), the `type` and `source` of history entries,
-  and new rule types in `previewPayday`.
+  They plug into `scheduledPayouts`, the `type` and `source` of history entries, and new rule types in `previewPayday`.

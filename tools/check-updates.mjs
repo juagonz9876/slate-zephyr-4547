@@ -53,7 +53,7 @@ async function check({ version, commit, state, backup, passcode }, port) {
     await load();
     await run(`await until(async()=>(await caches.keys()).join()==='budget-app-${stampIn(root)}',30000);await w(300)`);
     await load();
-    ok('after the update it still asks for the same passcode', await run(`return q('h1').textContent==='Budget is locked'`));
+    ok('after the update it still asks for the same passcode, with no welcome story', await run(`return q('h1').textContent==='Budget is locked'&&!q('.story')`));
     await run(unlock);
     ok('the new version is running', await run(`await go('settings');return /Version ${versionIn(root).replaceAll('.', '\\.')}/.test(txt())`));
     const shown = `await go('home');return [...document.querySelectorAll('.envelope .amount')].map(e=>e.textContent).join()`;
@@ -84,7 +84,7 @@ async function check({ version, commit, state, backup, passcode }, port) {
     ok('its old backup file replaces the budget', await run(`await go('settings');${restore("await until(()=>/Replace everything/.test(q('#sheet-title').textContent));q('#sheet form').requestSubmit();await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));
     await run('await wipe()');
     await load();
-    ok('its old backup file opens on a new phone', await run(`${restore("await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));
+    ok('its old backup file opens on a new phone', await run(`q('[data-act=story-end]')?.click();await until(()=>q('[data-restore]'));${restore("await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));
     ok('no page errors', page.errors.length === 0 || page.errors);
 
     // An update that can't work must leave everything as it is.

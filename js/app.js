@@ -14,8 +14,9 @@ import {
   createBackupKey, createDeviceKey, createKey, deviceSession, openWithKey, openWithPasscode, readBox, seal, staysOpen, waitMs,
 } from './vault.js';
 import { suggestPassphrase } from './words.js';
+import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -25,6 +26,7 @@ let state = null;   // the decrypted data, in memory only while unlocked
 let session = null; // the encryption key, in memory only while unlocked
 let gate = null;    // the setup or lock screen showing instead of the budget
 let firstRun = {};  // setup in progress; nothing is stored until it finishes
+let storyStep = 0;   // which screen of the welcome story is showing
 let lastActive = Date.now();
 let today = todayISO();
 let busy = Promise.resolve();
@@ -133,6 +135,14 @@ function showGate(screen) {
   scrollTo(0, 0);
 }
 
+/** Shows one screen of the welcome story: before the first setup, or as a replay from Settings. */
+function showStory(step) {
+  storyStep = Math.min(Math.max(step, 0), STEPS - 1);
+  if (state) render(); else showGate(welcomeScreen(storyStep));
+  scrollTo(0, 0);
+  $('.story h1')?.focus({ preventScroll: true }); // so VoiceOver reads the new screen
+}
+
 function leaveSetup() {
   gate = null;
   firstRun = {};
@@ -190,6 +200,7 @@ function render() {
     envelope: () => V.envelope(state, id, today, limit),
     history: () => V.history(state, filter, today, limit),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
+    welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
   try {
     main.innerHTML = draw?.() || V.home(state, today);
@@ -197,7 +208,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', appearance: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -286,6 +297,7 @@ function openBudget(nextState, nextSession) {
   today = todayISO();
   resetPeriod();
   tabs?.postMessage('opened');
+  if (route() === 'welcome') history.replaceState(null, '', '#home'); // closed during a replay: open the budget, not the story
   render();
   scrollTo(0, 0);
 }
@@ -710,6 +722,18 @@ const actions = {
   },
   'first-finish': () => startBudget('Encryption is on'),
 
+  // The welcome story
+  'story-step': ({ to }) => showStory(Number(to)),
+  async 'story-end'() {
+    if (state) { go('settings'); return; }
+    showGate(G.welcome());
+    await write('welcomed', true).catch((e) => console.warn(e)); // then it only shows once more
+  },
+  'story-replay'() {
+    storyStep = 0;
+    go('welcome');
+  },
+
   // Lock screens and passcodes
   lock: () => lock(),
   'open-here': () => openOrLock(),
@@ -1090,6 +1114,21 @@ document.addEventListener('visibilitychange', async () => {
   try { await catchUp(); } catch (error) { toast(explain(error)); }
 });
 
+// Swiping through the welcome story. The buttons do the same.
+let swipeFrom = null;
+addEventListener('touchstart', (event) => {
+  const [finger] = event.touches;
+  swipeFrom = event.touches.length === 1 && !sheet.open && event.target.closest?.('.story') ? { x: finger.clientX, y: finger.clientY } : null;
+}, { passive: true });
+addEventListener('touchend', (event) => {
+  if (!swipeFrom || !$('.story')) return;
+  const [finger] = event.changedTouches;
+  const next = storyStep + swipeStep(finger.clientX - swipeFrom.x, finger.clientY - swipeFrom.y);
+  swipeFrom = null;
+  if (next !== storyStep && next >= 0 && next < STEPS) showStory(next);
+}, { passive: true });
+addEventListener('touchcancel', () => { swipeFrom = null; }, { passive: true });
+
 // Keep the sheet above the on-screen keyboard.
 window.visualViewport?.addEventListener('resize', () => {
   const covered = innerHeight - visualViewport.height - visualViewport.offsetTop;
@@ -1104,7 +1143,9 @@ setInterval(lockIfIdle, 1000);
 async function start() {
   if (!globalThis.crypto?.subtle) { showGate(G.blocked()); return; }
   try {
-    if (await read('vault')) await openOrLock(); else showGate(G.welcome());
+    if (await read('vault')) await openOrLock();
+    else if (await read('welcomed')) showGate(G.welcome());
+    else showStory(0);
   } catch (error) {
     console.error(error);
     showGate(h`<h1>Your data could not be opened</h1><p>Nothing was changed. Close the app fully and open it again. If you are in a Private tab, use a normal one.</p>`);
