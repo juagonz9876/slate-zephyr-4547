@@ -31,15 +31,21 @@ export const tabBar = (state, route) => h`${TABS.filter(([id]) => id !== 'payday
 
 const icon = (env) => h`<span class="icon" style="--c:${env.color}" aria-hidden="true">${env.icon}</span>`;
 
+/** Paychecks and money added get a plus. Everything else shows its envelope. */
+const entryIcon = (env, entry) => (['deposit', 'payday'].includes(entry.type)
+  ? h`<span class="icon plus" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>` : icon(env));
+
 function entryRow(state, entry, today, { showEnvelope = true } = {}) {
   const env = getEnvelope(state, entry.envelopeId);
   const category = state.categories.find((c) => c.id === entry.categoryId);
-  const facts = [showDate(entry.date, today), showEnvelope && env.name, category?.name ?? TYPE[entry.type]].filter(Boolean);
+  const title = entry.note || (entry.type === 'transfer' ? moveLabel(state, entry) : TYPE[entry.type]);
+  const said = new Set([title.toLowerCase()]); // never says the same thing twice, such as "Food · Food"
+  const facts = [showEnvelope && env.name, category?.name ?? TYPE[entry.type]].filter((x) => x && !said.has(x.toLowerCase()) && said.add(x.toLowerCase()));
   return h`<li><button class="row ${entry.voided ? 'void' : ''}" data-act="entry" data-id="${entry.id}">
-    ${icon(env)}
+    ${entryIcon(env, entry)}
     <span class="grow">
-      <span class="title">${entry.note || (entry.type === 'transfer' ? moveLabel(state, entry) : TYPE[entry.type])}</span>
-      <span class="sub">${facts.join(' · ')}
+      <span class="title">${title}</span>
+      <span class="sub">${[showDate(entry.date, today), ...facts].join(' · ')}
         ${entry.voided ? h`<span class="tag">deleted</span>` : entry.edited ? h`<span class="tag">edited</span>` : ''}
         ${entry.sample ? h`<span class="tag">sample</span>` : ''}
         ${entry.shortfallCents && !entry.edited ? h`<span class="bad">short by ${formatMoney(entry.shortfallCents)}</span>` : ''}</span>
@@ -51,7 +57,7 @@ function entryRow(state, entry, today, { showEnvelope = true } = {}) {
 /** The big number on Home: what the chosen envelopes hold, and what this period has used so far. */
 function leftHero(state, today) {
   const { envelopes, cents } = leftToSpend(state);
-  const choose = (label) => h`<button class="link" data-act="choose-left">${label}</button>`;
+  const choose = (label) => h`<button class="btn small-btn" data-act="choose-left">${label}<svg viewBox="0 0 12 8" aria-hidden="true"><path d="m1 1.5 5 5 5-5"/></svg></button>`;
   if (!envelopes.length) return h`<h1 class="lead">Left to spend</h1><p>Choose which envelopes hold your spending money.</p>${choose('Choose envelopes')}`;
   const period = hasFeature(state, 'weekly') && budgetPeriod(state, today);
   const spent = period && summarize(state, findPurchases(state, { period }).filter((p) => envelopes.some((e) => e.id === p.envelopeId))).totalCents;
@@ -64,11 +70,19 @@ function leftHero(state, today) {
     ${choose('Choose what counts')}`;
 }
 
+const QUICK_SHOWN = 4;
+const quickGrid = (buttons) => h`<div class="quick" role="group" aria-label="Quick-add purchases">${buttons.map((q) => h`
+    <button type="button" class="btn" data-act="quick" data-id="${q.id}" aria-label="Add ${q.name}, ${formatMoney(q.amountCents)}"><span>${q.name}</span><span class="num muted">${formatMoney(q.amountCents)}</span></button>`)}</div>`;
+
+/** The first four buttons, in the order set in Settings. More opens the rest. */
 const quickButtons = (state) => {
   const ready = readyQuickAdds(state);
-  return ready.length ? h`<div class="quick" role="group" aria-label="Quick-add purchases">${ready.map((q) => h`
-    <button class="btn" data-act="quick" data-id="${q.id}" aria-label="Add ${q.name}, ${formatMoney(q.amountCents)}"><span>${q.name}</span><span class="num muted">${formatMoney(q.amountCents)}</span></button>`)}</div>` : '';
+  return ready.length ? h`${quickGrid(ready.slice(0, QUICK_SHOWN))}
+    ${ready.length > QUICK_SHOWN ? h`<button class="btn" style="margin-top:10px" data-act="quick-more">More quick-adds (${ready.length - QUICK_SHOWN})</button>` : ''}` : '';
 };
+
+export const quickMoreSheet = (state) => h`${quickGrid(readyQuickAdds(state).slice(QUICK_SHOWN))}
+  <p class="muted small">The first ${QUICK_SHOWN} buttons show on Home. Change their order in Settings.</p>`;
 
 export function home(state, today) {
   const envelopes = activeEnvelopes(state);

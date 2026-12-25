@@ -1,6 +1,6 @@
 // Saves the app's own files on the phone so it opens with no internet.
 // STAMP changes whenever a file changes: run "npm run stamp" after editing. A test checks it.
-const STAMP = 'a004ddf94546';
+const STAMP = 'a5a1cb432ce3';
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/styles.css',
   'js/app.js', 'js/dates.js', 'js/engine.js', 'js/gate.js', 'js/html.js', 'js/money.js', 'js/photo.js', 'js/search.js', 'js/seed.js', 'js/store.js', 'js/theme.js', 'js/vault.js', 'js/views.js', 'js/welcome.js', 'js/words.js',

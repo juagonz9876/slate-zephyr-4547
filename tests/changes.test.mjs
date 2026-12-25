@@ -216,3 +216,40 @@ test('can I afford this: says what would be left and who has enough, and changes
   assert.match(String(V.affordResult(s, SPEND, 1000)), /Yes[\s\S]*\$30\.00/);
   assert.equal(JSON.stringify(s), before);
 });
+
+const rows = (s) => [...String(V.historyResults(s, {}, DAY, 99)).matchAll(/<li>[\s\S]*?<\/li>/g)].map(([row]) => row);
+const words = (row) => row.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+test('rows: an envelope, category or kind is never named twice', () => {
+  const s = budget();
+  buy(s, { envelopeId: FOOD, note: 'Bagel' });
+  buy(s, { note: 'Bagel' });
+  buy(s, { envelopeId: FOOD, note: 'food' });
+  const [same, other, lunch] = rows(s).map(words);
+  assert.match(same, /^🍔 food Today −/);
+  assert.match(other, /^\S+ Bagel Today · Spending Power · Food −/);
+  assert.match(lunch, /^\S+ Bagel Today · Food −/);
+  assert.match(words(rows(s).at(-1)), /^Money in Tue, Dec 1 · Savings \+/);
+});
+
+test('rows: money in has a plus icon, everything else its envelope', () => {
+  const s = budget();
+  buy(s);
+  B.withdraw(s, { envelopeId: SPEND, amountCents: 100, date: DAY, today: DAY });
+  B.transfer(s, { fromId: SAVE, toId: SPEND, amountCents: 100, date: DAY, today: DAY });
+  assert.deepEqual(rows(s).map((r) => r.includes('icon plus')), [false, false, false, false, true, true]);
+  assert.ok(rows(sampleState(DAY)).some((r) => r.includes('icon plus') && /Payday/.test(r)));
+});
+
+test('quick-add: Home shows four, and More has the rest', () => {
+  const s = budget();
+  const count = (page) => String(page).match(/data-act="quick"/g)?.length ?? 0;
+  for (let i = 1; i <= 4; i++) B.saveQuickAdd(s, null, { ...quick, name: `Item ${i}` });
+  assert.equal(count(V.home(s, DAY)), 4);
+  assert.doesNotMatch(String(V.home(s, DAY)), /quick-more/);
+  for (let i = 5; i <= 6; i++) B.saveQuickAdd(s, null, { ...quick, name: `Item ${i}` });
+  assert.equal(count(V.home(s, DAY)), 4);
+  assert.match(String(V.home(s, DAY)), /More quick-adds \(2\)/);
+  assert.match(String(V.quickMoreSheet(s)), /Item 5[\s\S]*Item 6/);
+  assert.equal(count(V.quickMoreSheet(s)), 2);
+});

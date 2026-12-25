@@ -104,6 +104,8 @@ button.row:active { background: var(--raised); }
   flex: none; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 19px;
   background: color-mix(in srgb, var(--c) 30%, var(--card));
 }
+.icon.plus { background: color-mix(in srgb, var(--good) 22%, var(--card)); }
+.icon.plus svg { width: 20px; height: 20px; fill: none; stroke: var(--good); stroke-width: 3; stroke-linecap: round; }
 .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
 .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: var(--raised); color: var(--muted); }
 .void .title, .void .num { text-decoration: line-through; color: var(--muted); }
@@ -112,7 +114,8 @@ button.row:active { background: var(--raised); }
 .hero { padding: 4px 0 18px; }
 .hero .big { display: block; font-size: clamp(46px, 15vw, 68px); font-weight: 750; letter-spacing: -.04em; line-height: 1.1; }
 .hero h1.lead { font-size: 18px; letter-spacing: 0; margin: 0; }
-.hero .link { display: block; }
+.small-btn { display: inline-flex; align-items: center; gap: 10px; width: auto; min-height: 44px; margin: 8px 0 14px; padding: 8px 16px; font-size: 15px; border: 1px solid var(--line); }
+.small-btn svg { width: 12px; height: 8px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .parts { list-style: none; padding: 0; margin: 10px 0 4px; }
 .parts li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 .parts li > :first-child { overflow-wrap: anywhere; min-width: 0; }

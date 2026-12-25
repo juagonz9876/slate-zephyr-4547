@@ -52,7 +52,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - `editEntry`, `editMove`, `voidEntry` (delete) and `undoChange` all use `change()`, which records the earlier version in `edits`.
   Transfers and leftover moves are two entries with one `groupId` that always change together. Amounts in archived envelopes can't change.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
-- Quick-add buttons are in `state.quickAdds`. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
+- Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
 - Every change goes through `commit()` in `app.js`: change a copy, encrypt and save it, then show it.
 - Data on disk and in backups is always encrypted (AES-256-GCM, PBKDF2-SHA-256 key from the passcode). The passcode is never stored.
@@ -84,6 +84,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   color: the `backed` class puts solid panels behind it. New screens must follow this.
 - Photos: redrawn on a canvas to drop location data, at most 1600 px and 600 KB, stored encrypted in their own record. The
   original is never stored. A photo goes into a backup only if the person ticks it. Never put photos in this repo or its tests.
+- History rows never repeat a word, such as "Food · Food" (`entryRow`). Paychecks and money added have a plus icon.
 - Envelopes are all the same type. Never write code that checks for a specific envelope's name or id. Differences are fields: `rule` (`fixed`, `ask`, `remainder` or null), `targetCents`, `withdrawalNeeds`, and so on.
 - History is never deleted, except by Reset or Restore. Edits keep the old values; deleted entries stay at $0.00 and can be brought back.
 - Saved data is opened only through `openSaved()`, which updates a copy, checks it, and throws `UpdateError` if anything is off.

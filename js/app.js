@@ -16,7 +16,7 @@ import {
 import { suggestPassphrase } from './words.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -578,6 +578,7 @@ const actions = {
     if (await okBelowZero(change)) await finish(change, `${name}: ${formatMoney(amountCents)} from ${B.getEnvelope(state, envelopeId).name}`, removeAdded);
     quickAt = Date.now();
   },
+  'quick-more': () => openSheet('More quick-adds', V.quickMoreSheet(state)),
   async undo() {
     const change = undoing;
     hideToast();
