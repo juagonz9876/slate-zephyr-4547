@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from '../js/engine.js';
+import * as D from '../js/debts.js';
 import { tabEntryOf } from '../js/tabs.js';
 import { byVersion, releases } from '../tools/releases.mjs';
 import { openWithPasscode, readBox } from '../js/vault.js';
@@ -11,7 +12,7 @@ import { sampleState } from './sample.mjs';
 /** Everything the person entered or chose. New settings may be added, but nothing old may change. */
 function sameBudget(now, old) {
   for (const list of ['history', 'envelopes', 'categories', 'scheduledPayouts', 'isSample']) assert.deepEqual(now[list], old[list], list);
-  for (const list of ['quickAdds', 'people', 'tabEntries']) assert.deepEqual(now[list], old[list] ?? [], list);
+  for (const list of ['quickAdds', 'people', 'tabEntries', 'debts']) assert.deepEqual(now[list], old[list] ?? [], list);
   const { features, reset, ...rest } = old.settings;
   for (const [key, value] of Object.entries(rest)) assert.deepEqual(now.settings[key], value, key);
   for (const [key, value] of Object.entries(features)) assert.equal(now.settings.features[key], value, key);
@@ -42,11 +43,21 @@ for (const { version, state, backup, passcode } of releases) {
     for (const h of s.history) {
       if (B.getEnvelope(s, h.envelopeId).archived) continue;
       if (tabEntryOf(s, h)) continue; // tabs have their own rules, checked in tabs.test.mjs
+      if (D.debtOf(s, h)) continue; // debts are checked below
       const was = [h.voided, h.amountCents, h.date, h.note, h.envelopeId];
       if (h.voided) { B.undoChange(s, h.id); assert.ok(h.amountCents); B.voidEntry(s, h.id); }
       else { B.voidEntry(s, h.id); assert.equal(h.amountCents, 0); B.undoChange(s, h.id); }
       assert.deepEqual([h.voided, h.amountCents, h.date, h.note, h.envelopeId], was);
       assert.deepEqual(balances(), before);
+    }
+    for (const d of s.debts) {
+      const facts = () => JSON.stringify([balances(), !!d.voided, d.totalCents, D.sumsOf(d), D.datesOf(d)]);
+      const was = facts();
+      const turns = [[d, D.voidDebt, D.undoDebt], ...(d.voided ? [] : d.entries.map((x) => [x, D.voidDebtEntry, D.undoDebtEntry]))];
+      for (const [x, remove, back] of turns) {
+        for (const step of x.voided ? [back, remove] : [remove, back]) { step(s, x.id); B.checkState(s); }
+        assert.equal(facts(), was);
+      }
     }
     B.checkState(s);
   });
