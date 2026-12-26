@@ -7,7 +7,7 @@ import * as T from '../js/tabs.js';
 import * as S from '../js/statement.js';
 import * as V from '../js/views.js';
 import * as W from '../js/tab-views.js';
-import { interestScreen, ratePreview, rateSheet, whatIfResult, whatIfScreen } from '../js/interest-views.js';
+import { interestScreen, ratePreview, rateSheet, whatIfResult, whatIfPart } from '../js/interest-views.js';
 import { addDays, dayIn, todayISO } from '../js/dates.js';
 import { findEntries } from '../js/search.js';
 import { newBudget } from '../js/seed.js';
@@ -329,7 +329,7 @@ test('undo: payments and write-offs with interest can be edited, undone, deleted
   assert.equal(p.voided, true);
   B.undoChange(s, h.id);
   assert.equal(money(s), before);
-  assert.throws(() => B.editEntry(s, h.id, { amountCents: 1, date: DAY, note: '', today: DAY }), /belongs to a tab/);
+  assert.throws(() => B.editEntry(s, h.id, { amountCents: 1, date: DAY, note: '', today: DAY }), /belongs to Owed to me/);
 });
 
 test('rates: add, edit, undo, delete and bring back, without touching any envelope', () => {
@@ -384,7 +384,7 @@ test('switch: starts off, turns tabs on, and can’t hide interest', () => {
   B.setFeature(s, 'lending', false, DAY);
   assert.deepEqual([s.settings.features.interest, s.settings.features.lending], [false, false]);
   good(s);
-  refused(s, (c) => T.voidTabEntry(c, w.id), /Turn on Tabs and lending/); // it would bring back interest nobody sees
+  refused(s, (c) => T.voidTabEntry(c, w.id), /Turn on Owed to me/); // it would bring back interest nobody sees
   refused(s, (c) => T.voidRate(c, id, stop.id), /Turn on Interest/);
   assert.doesNotMatch(String(W.personTab(s, id, DAY)), /data-to="interest/);
   assert.ok(r);
@@ -485,7 +485,8 @@ test('what-if: only reads, says it is not owed, and has the same cap', () => {
   const result = String(whatIfResult(s, id, input, DAY));
   assert.match(result, /Not owed\.<\/strong> Sam does not owe this/);
   assert.match(result, /Total, not owed/);
-  assert.match(String(whatIfScreen(s, id, DAY)), /It only looks\. Nothing is saved[\s\S]*not legal or tax advice/);
+  assert.match(String(whatIfPart(s, id, DAY)), /It only looks\. Nothing is saved[\s\S]*data-act="rate-limits"/);
+  assert.match(String(interestScreen(s, id, DAY)), /<details class="fold"><summary>What could I have earned\?<\/summary>[\s\S]*data-form="what-if"/);
   assert.deepEqual([JSON.stringify(s), pages()], before);
   for (const bad of [{ percent: '1' }, { percent: '10.01', per: 'year' }, { percent: '1', per: 'week' }]) {
     assert.throws(() => T.whatIf(s, id, { ...input, ...bad }, DAY), /The most this app allows is 10%/);
@@ -504,14 +505,16 @@ test('screens: say what they must, and nothing typed can run as code', () => {
   const p = pay(s, id, 9000, '2026-04-01');
   T.editRate(s, id, r.id, { ...RATE, percent: '7' });
   const input = { amountCents: 500, which: 'oldest', toId: 'source', fallbackId: FUN, date: DAY };
-  const pages = [interestScreen(s, id, DAY), rateSheet(null, DAY), rateSheet(r, DAY), whatIfScreen(s, id, DAY), W.personTab(s, id, DAY), W.owedToMe(s, DAY), W.paymentSheet(s, id, DAY),
+  const pages = [interestScreen(s, id, DAY), rateSheet(null, DAY), rateSheet(r, DAY), whatIfPart(s, id, DAY), W.personTab(s, id, DAY), W.owedToMe(s, DAY), W.paymentSheet(s, id, DAY),
     W.writeOffSheet(s, id, DAY), W.paymentPreview(s, id, input), W.tabEntrySheet(s, p, DAY), W.tabEntrySheet(s, T.getTabEntry(s, p.parts[0].chargeId), DAY)];
   const none = T.addRate(s, id, { kind: 'none', from: '2026-12-01' });
   pages.push(rateSheet(none, DAY), interestScreen(s, id, DAY));
   T.voidRate(s, id, none.id);
   pages.push(rateSheet(none, DAY), interestScreen(s, id, DAY));
   for (const page of pages) assert.doesNotMatch(String(page), /<img|<script|undefined|\[object|NaN|null/);
-  for (const page of [interestScreen(s, id, DAY), rateSheet(null, DAY), whatIfScreen(s, id, DAY)]) assert.match(String(page), /Some places set their own limits on interest[\s\S]*can’t check where you live[\s\S]*not legal or tax advice/);
+  // The note is on the form for a rate, once. Every other interest screen has a link to it.
+  for (const page of [interestScreen(s, id, DAY), whatIfPart(s, id, DAY)]) { assert.match(String(page), /data-act="rate-limits"/); assert.doesNotMatch(String(page), /Some places/); }
+  for (const page of [rateSheet(null, DAY), rateSheet(r, DAY)]) assert.match(String(page), /id="rate-caution"[^>]*>Some places set their own limits on interest[\s\S]*can’t check where you live[\s\S]*not legal or tax advice/);
   assert.match(String(rateSheet(null, DAY)), /value="5"/);
 });
 

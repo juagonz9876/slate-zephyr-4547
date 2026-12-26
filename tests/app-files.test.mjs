@@ -32,21 +32,56 @@ test('no page or script loads anything from the internet', () => {
   }
 });
 
+const PAGES = ['envelopes', 'features', 'security', 'start-over'];
+const allSettings = (s, today) => [V.settings(s, today, 'x'), ...PAGES.map((id) => V.settingsPage(s, id, today))].join('');
+
+test('Settings: five rows, and every old section is on one of the pages', () => {
+  const s = newBudget('2026-12-18', { envelopes: [{ key: 'spending' }, { key: 'bills' }], features: ['payday', 'payouts', 'weekly', 'reset'] });
+  const menu = String(V.settings(s, '2026-12-18', '9.9.9'));
+  assert.deepEqual([...menu.matchAll(/data-to="([^"]+)"/g)].map((m) => m[1]), ['settings/envelopes', 'settings/features', 'appearance', 'settings/security', 'settings/start-over']);
+  assert.match(menu, /Version 9\.9\.9/);
+  const page = Object.fromEntries(PAGES.map((id) => [id, String(V.settingsPage(s, id, '2026-12-18'))]));
+  const has = (id, ...acts) => { for (const act of acts) for (const p of PAGES) assert.equal(page[p].includes(act), p === id, `${act} on ${p}`); };
+  has('envelopes', 'data-act="edit-envelope"', 'data-act="reorder"', 'data-act="edit-quick"', 'data-act="edit-category"', 'data-setting="spendingEnvelopeId"');
+  has('features', 'data-feature=', 'data-setting="resetTo"', 'data-act="edit-reset"', 'data-act="edit-schedule"', 'data-setting="weekStartsOn"', 'data-act="edit-payout"');
+  has('security', 'data-setting="lockAfter"', 'data-act="lock"', 'data-act="change-passcode"', 'data-setting="backupEvery"', 'data-act="backup"', 'data-restore');
+  has('start-over', 'data-act="reset"', 'data-act="setup-again"', 'data-act="story-replay"');
+  for (const p of PAGES) assert.match(page[p], /data-to="settings">‹ Settings/);
+  assert.equal(V.settingsPage(s, 'nothing', '2026-12-18'), undefined);
+  assert.equal(V.settingsPage(s, undefined, '2026-12-18'), undefined);
+  B.archiveEnvelope(s, 'env-bills');
+  assert.match(String(V.settingsPage(s, 'envelopes', '2026-12-18')), /Archived envelopes[\s\S]*data-act="unarchive"/);
+  assert.match(String(V.settingsPage(s, 'security', '2026-12-18', 'short')), /data-act="backup-password"/);
+});
+
+test('Home and envelopes: the shorter Home, and "Change" on an envelope that is in use', () => {
+  const s = sampleState('2026-12-24');
+  const home = String(V.home(s, '2026-12-24'));
+  assert.match(home, /class="pair even"><button class="btn main" data-act="purchase">Add purchase<\/button>\s*<button class="btn" data-act="afford">/);
+  assert.equal(home.match(/data-to="history"/g).length, 1);
+  assert.match(home, /data-to="history">Search and history</);
+  const [e] = s.envelopes;
+  const change = new RegExp(`data-act="edit-envelope" data-id="${e.id}">Change<`);
+  assert.match(String(V.envelope(s, e.id, '2026-12-24', 9)), change);
+  e.archived = true;
+  assert.doesNotMatch(String(V.envelope(s, e.id, '2026-12-24', 9)), change);
+});
+
 test('screens escape notes, so text can never run as code', () => {
   const s = sampleState('2026-12-24');
   s.history.at(-1).note = '<img src=x onerror=alert(1)>';
   s.envelopes[0].name = '"><script>x</script>';
-  const all = [V.home(s, '2026-12-24'), V.settings(s, '2026-12-24', 'x'), V.spending(s, { search: '"><b>', period: '', categoryId: '' }, '2026-12-24')].join('');
+  const all = [V.home(s, '2026-12-24'), allSettings(s, '2026-12-24'), V.spending(s, { search: '"><b>', period: '', categoryId: '' }, '2026-12-24')].join('');
   assert.doesNotMatch(all, /<img|<script|"><b>/);
 });
 
 const day = '2026-12-18';
 const everything = (s) => [V.tabBar(s, 'home'), V.home(s, day), V.spending(s, { search: '', period: '', categoryId: '' }, day),
-  V.settings(s, day, 'x').toString().replace(/<label class="check"[\s\S]*?<\/label>/g, ''),
+  allSettings(s, day).replace(/<label class="check"[\s\S]*?<\/label>/g, ''),
   ...s.envelopes.flatMap((e) => [V.envelope(s, e.id, day, 9), V.envelopeSheet(s, e, [], [])])].join('');
 
 test('screens show nothing about features that are off', () => {
-  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed|tabs)\b/i, statements: /statement/i, interest: /interest/i };
+  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed)\b/i, statements: /statement/i, interest: /interest/i };
   for (const keys of [['savings'], ['savings', 'spending'], ['food', 'business', 'bills']]) {
     const envelopes = keys.map((key) => ({ key }));
     for (const [feature, word] of Object.entries(words)) {

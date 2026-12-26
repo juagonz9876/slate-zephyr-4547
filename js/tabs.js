@@ -125,7 +125,7 @@ export function runningBalances(state, personId) {
 export const limitLevel = (cents) => (cents > LIMIT ? 2 : cents >= NEAR_LIMIT ? 1 : 0);
 
 const sentence = (list) => list.map(({ person, cents }) => t.stillOwes(person.name, formatMoney(cents))).join(t.and);
-const linksTo = (list) => list.map(({ person }) => ({ to: `person/${person.id}`, label: t.openTab(person.name) }));
+const linksTo = (list) => list.map(({ person }) => ({ to: `person/${person.id}`, label: t.openPerson(person.name) }));
 
 /** An envelope with open loans can't be archived. The message says who owes what, with a link to each tab. */
 export function refuseIfLent(state, envelope) {

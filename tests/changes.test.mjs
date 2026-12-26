@@ -51,7 +51,7 @@ test('quick-add: a button waits in Settings while its envelope is archived', () 
   B.archiveEnvelope(s, FOOD);
   assert.deepEqual(B.readyQuickAdds(s), []);
   assert.throws(() => B.quickPurchase(s, id, DAY), B.BudgetError);
-  assert.match(String(V.settings(s, DAY, 'x')), /Food is archived\. Tap to choose another/);
+  assert.match(String(V.settingsPage(s, 'envelopes', DAY)), /Food is archived\. Tap to choose another/);
   assert.doesNotMatch(String(V.home(s, DAY)), /data-act="quick"/);
   B.checkState(s);
 });

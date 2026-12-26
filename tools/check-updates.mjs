@@ -85,12 +85,12 @@ async function check({ version, state, backup, passcode }, old, port) {
     await run(unlock);
     ok('it opens again after saving in the new format', await run(`await go('history');return /Bought before the update/.test(txt())&&/Bought after the update/.test(txt())`));
 
-    await run(`await go('settings');q('[data-act=backup]').click()`);
+    await run(`await go('settings/security');q('[data-act=backup]').click()`);
     ok('a new backup is saved, in the temporary folder', /^budget-backup-.*\.json$/.test(await page.savedFile(/^budget-backup-.*\.json$/)));
 
     const restore = (then) => `give('[data-restore]',new File([${JSON.stringify(JSON.stringify(backup))}],'backup.json'));await until(()=>q('#sheet [name=passcode]'));q('#sheet [name=passcode]').value='${passcode}';await submit('#sheet form');${then}`;
     const matches = `const n=(await all()).state,o=${JSON.stringify(state)};return JSON.stringify([n.history,n.scheduledPayouts])===JSON.stringify([o.history,o.scheduledPayouts])&&n.envelopes.every((e,i)=>e.balanceCents===o.envelopes[i].balanceCents)`;
-    ok('its old backup file replaces the budget', await run(`await go('settings');${restore("await until(()=>/Replace everything/.test(q('#sheet-title').textContent));q('#sheet form').requestSubmit();await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));
+    ok('its old backup file replaces the budget', await run(`await go('settings/security');${restore("await until(()=>/Replace everything/.test(q('#sheet-title').textContent));q('#sheet form').requestSubmit();await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));
     await run('await wipe()');
     await load();
     ok('its old backup file opens on a new phone', await run(`q('[data-act=story-end]')?.click();await until(()=>q('[data-restore]'));${restore("await until(()=>q('#toast').textContent==='Backup restored');")}${readAll}${matches}`));

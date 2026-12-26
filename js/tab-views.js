@@ -49,13 +49,13 @@ export function owedToMe(state, today) {
   const card = ({ person, charges, lent, all: owed }) => h`<h2 class="person"><button class="link" data-act="go" data-to="person/${person.id}">${person.name}</button><span class="num">${formatMoney(owed)}</span></h2>
     ${limitNotice(person, lent)}
     <ul class="rows">${charges.slice(0, SHOWN).map((c) => chargeRow(state, c, today))}
-      <li><button class="row" data-act="go" data-to="person/${person.id}"><span class="grow">${charges.length > SHOWN ? t.more(charges.length - SHOWN) : charges.length ? t.seeTab : t.onlyGifts}</span><span aria-hidden="true">›</span></button></li></ul>`;
+      <li><button class="row" data-act="go" data-to="person/${person.id}"><span class="grow">${charges.length > SHOWN ? t.more(charges.length - SHOWN) : charges.length ? t.seeAll : t.onlyGifts}</span><span aria-hidden="true">›</span></button></li></ul>`;
   const owing = cards.filter((c) => c.all).sort((a, b) => b.all - a.all);
   const settled = cards.filter((c) => !c.all);
   return h`${back('home', t.home)}
     <section class="hero"><h1>${t.owedToMe}</h1><p class="muted">${t.totalOwed}</p>
       <span class="big num">${formatMoney(total.all)}</span>${total.interest ? h`<p class="muted">${t.interest.alsoOwed(formatMoney(total.interest))}</p>` : ''}<p class="muted">${t.notSpendable}</p>
-      <button class="btn main" style="margin-top:14px" data-act="lend">${t.addToTab}</button></section>
+      <button class="btn main" style="margin-top:14px" data-act="lend">${t.lendOrGive}</button></section>
     ${state.people.length ? '' : h`<div class="card muted">${t.emptyOwed}</div>`}
     ${owing.map(card)}
     ${settled.length ? h`<h2>${t.settled}</h2>${settled.map(card)}` : ''}`;
@@ -93,12 +93,11 @@ export function personTab(state, id, today) {
       <span class="big num">${formatMoney(owed)}</span>
       ${interest ? h`<p><strong>${t.interest.split(formatMoney(lentNow), formatMoney(interest))}</strong></p>` : ''}
       <p class="muted">${t.totals(formatMoney(lent), formatMoney(sum('paid')), sum('written') ? formatMoney(sum('written')) : '')}</p>
-      ${owed ? h`<button class="btn main" style="margin-top:14px" data-act="pay" data-id="${id}">${t.recordPayment}</button>` : ''}
-      <div class="pair" style="margin-top:10px"><button class="btn ${owed ? '' : 'main'}" data-act="lend" data-person="${id}">${t.addToTab}</button>
-        ${owed ? h`<button class="btn" data-act="write-off" data-id="${id}">${t.writeOff}</button>` : ''}</div>
+      <div class="pair" style="margin-top:14px">${owed ? h`<button class="btn main" data-act="pay" data-id="${id}">${t.recordPayment}</button>` : ''}
+        <button class="btn ${owed ? '' : 'main'}" data-act="lend" data-person="${id}">${t.lendMore}</button></div>
       ${charges.length && hasFeature(state, 'statements') ? h`<button class="btn" style="margin-top:10px" data-act="go" data-to="statement/${id}">${t.statement.open}</button>` : ''}
       ${hasFeature(state, 'interest') ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="interest/${id}"><span>${t.interest.open}</span><span class="muted">${rateNow(person, today)}</span></button>` : ''}
-      <button class="link" data-act="rename-person" data-id="${id}">${t.rename}</button></section>
+      <button class="btn split" style="margin-top:10px" data-act="person-more" data-id="${id}"><span>${t.moreMenu}</span><span class="muted">${owed ? `${t.writeOff}, ` : ''}${t.rename}</span></button></section>
     ${limitNotice(person, lentNow)}
     <h2>${t.charges}</h2>
     ${charges.length || deleted.length ? h`<ul class="rows">${charges.map((c) => chargeRow(state, c, today, balances.get(c.charge.id)))}${deleted.map((x) => eventRow(state, x, today))}</ul>`
@@ -106,6 +105,10 @@ export function personTab(state, id, today) {
     ${covers.length ? h`<h2>${t.paymentsAndWriteOffs}</h2><ul class="rows">${covers.map((x) => eventRow(state, x, today, balances.get(x.id)))}</ul>` : ''}
     ${gifts.length ? h`<h2>${t.gifts}</h2><p class="muted small" style="margin-bottom:10px">${t.giftsNote}</p><ul class="rows">${gifts.map((x) => eventRow(state, x, today))}</ul>` : ''}`;
 }
+
+/** What is behind "More" on a person's page. */
+export const moreSheet = (state, id, today) => h`${owedOn(state, today, id).all ? h`<button type="button" class="btn" data-act="write-off" data-id="${id}">${t.writeOff}</button>` : ''}
+  <button type="button" class="btn" data-act="rename-person" data-id="${id}">${t.rename}</button>`;
 
 // ---------- Forms ----------
 

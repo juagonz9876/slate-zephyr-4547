@@ -97,7 +97,7 @@ export function home(state, today) {
   const owed = lentOn ? owedOn(state, today).all : 0;
   return h`
     ${state.isSample ? h`<div class="notice"><strong>This is sample data.</strong> The numbers are made up so you can look around.
-      <br><button class="link" data-act="go" data-to="settings">Reset to empty in Settings</button></div>` : ''}
+      <br><button class="link" data-act="go" data-to="settings/start-over">Reset to empty in Settings</button></div>` : ''}
     ${due ? h`<div class="notice"><strong>${{
       never: 'Your budget has no backup yet.',
       changed: 'You changed your passcode after your last backup.',
@@ -110,9 +110,9 @@ export function home(state, today) {
       It is short by <span class="num">${formatMoney(-e.balanceCents)}</span>.</div>`)}
     <section class="hero">
       ${envelopes.length ? h`${leftHero(state, today)}
-        <button class="btn main" data-act="purchase">Add purchase</button>
+        <div class="pair even"><button class="btn main" data-act="purchase">Add purchase</button>
+          <button class="btn" data-act="afford">Can I afford this?</button></div>
         ${quickButtons(state)}
-        <button class="btn" style="margin-top:10px" data-act="afford">Can I afford this?</button>
         ${lentOn ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="owed-to-me"><span>${t.owedToMe}</span><span class="muted">${owed ? formatMoney(owed) : t.nobodyOwes}</span></button>` : ''}` : h`<h1>Home</h1>`}
     </section>
     <h2 style="margin-top:8px">Envelopes</h2>
@@ -126,10 +126,9 @@ export function home(state, today) {
         ${lentOn && lentOut(state, e.id) ? h`<span class="lent num">${t.lentOut(formatMoney(lentOut(state, e.id)))}</span>` : ''}
         ${meter(e)}
       </button>`)}</div>
-    ${state.history.length ? h`<button class="btn" style="margin-top:20px" data-act="search">Search everything</button>` : ''}
+    ${state.history.length ? h`<button class="btn" style="margin-top:20px" data-act="go" data-to="history">${t.searchAndHistory}</button>` : ''}
     ${envelopes.length ? h`<h2>Latest history</h2>` : ''}
-    ${!envelopes.length ? '' : recent.length ? h`<ul class="rows">${recent.map((x) => entryRow(state, x, today))}</ul>
-      <button class="btn" style="margin-top:12px" data-act="go" data-to="history">See all history</button>`
+    ${!envelopes.length ? '' : recent.length ? h`<ul class="rows">${recent.map((x) => entryRow(state, x, today))}</ul>`
       : h`<div class="card muted">No history yet. Tap an envelope and choose Add money to enter what you have in it now.</div>`}`;
 }
 
@@ -156,7 +155,7 @@ export function envelope(state, id, today, limit) {
   return h`
     <button class="link" data-act="go" data-to="home">‹ Home</button>
     <section class="hero" style="padding-bottom:12px">
-      <h1 style="margin:4px 0 0">${e.icon} ${e.name}</h1>
+      <div class="top"><h1>${e.icon} ${e.name}</h1>${e.archived ? '' : h`<button class="btn small-btn" data-act="edit-envelope" data-id="${id}">${t.changeEnvelope}</button>`}</div>
       <span class="big num ${e.balanceCents < 0 ? 'bad' : ''}">${formatMoney(e.balanceCents)}</span>
       ${lent ? h`<p style="margin-top:6px"><strong>${t.available(formatMoney(e.balanceCents), formatMoney(lent))}</strong></p>` : ''}
       ${meter(e)}
@@ -185,7 +184,7 @@ function envelopeFilter(state, key, selected, type) {
 
 export const history = (state, filter, today, limit) => h`
   <button class="link" data-act="go" data-to="home">‹ Home</button>
-  <h1>History</h1>
+  <h1>${t.searchAndHistory}</h1>
   <div class="card stack">
     <label class="field"><span>Search everything</span><input type="search" data-filter="historySearch" placeholder="coffee, 12.50, Food or Dec 18" value="${filter.historySearch}" enterkeyhint="search" autocomplete="off">
       <small>Notes, amounts, envelopes, categories and dates.</small></label>
@@ -319,7 +318,7 @@ export function spending(state, filter, today) {
 const spendingFrom = (state) => h`<label class="field"><span>Main spending envelope</span><select data-setting="spendingEnvelopeId">
   <option value="">None</option>
   ${activeEnvelopes(state).map((e) => option(e.id, e.name, state.settings.spendingEnvelopeId))}</select>
-  <small>New purchases start here until you’ve used another one${hasFeature(state, 'reset') ? ', and leftover money comes from it' : ''}. To choose what counts in Left to spend, use the link on Home.</small></label>`;
+  <small>New purchases start here until you’ve used another one${hasFeature(state, 'reset') ? ', and leftover money comes from it' : ''}. To choose what counts in Left to spend, use “Choose what counts” on Home.</small></label>`;
 
 export function spendingResults(state, filter, today) {
   const period = filter.period ? budgetPeriod(state, filter.period) : null;
@@ -340,18 +339,16 @@ export function spendingResults(state, filter, today) {
 
 const REMIND_DAYS = [1, 3, 7, 14, 30, 60, 90];
 
-export function settings(state, today, version, level = 'strong') {
+const page = (title, body) => h`<button class="link" data-act="go" data-to="settings">${t.settings.back}</button><h1>${title}</h1>${body}`;
+
+function envelopeSettings(state) {
   const active = activeEnvelopes(state);
   // A switched-off cushion is listed only if it has history worth looking back at.
   const archived = state.envelopes.filter((e) => e.archived && (!e.cushion || state.history.some((x) => x.envelopeId === e.id)));
-  const on = (name) => hasFeature(state, name);
-  const { settings: s } = state;
-  const resetTo = ['ask', 'leave', ...leftoverChoices(state).map((e) => e.id)].includes(s.reset.to) ? s.reset.to : 'ask';
-  return h`<h1>Settings</h1>
-    <h2>Envelopes</h2>
+  return h`<h2>Envelopes</h2>
     <ul class="rows">${active.map((e, i) => h`<li style="display:flex;align-items:center;padding-right:6px">
       <button class="row grow" data-act="edit-envelope" data-id="${e.id}">${icon(e)}<span class="grow"><span class="title">${e.name}</span>
-        ${on('payday') ? h`<span class="sub">${describeRule(state, e)}</span>` : ''}</span></button>
+        ${hasFeature(state, 'payday') ? h`<span class="sub">${describeRule(state, e)}</span>` : ''}</span></button>
       <button class="move" data-act="reorder" data-id="${e.id}" data-dir="-1" aria-label="Move ${e.name} up" ${i === 0 ? h`disabled` : ''}>↑</button>
       <button class="move" data-act="reorder" data-id="${e.id}" data-dir="1" aria-label="Move ${e.name} down" ${i === active.length - 1 ? h`disabled` : ''}>↓</button></li>`)}</ul>
     <button class="btn" style="margin-top:12px" data-act="edit-envelope">Add envelope</button>
@@ -368,13 +365,25 @@ export function settings(state, today, version, level = 'strong') {
       : h`<p class="muted small" style="margin-bottom:10px">Save a purchase you make often, and add it from Home with one tap.</p>`}
     ${active.length ? h`<button class="btn" data-act="edit-quick">Add quick-add button</button>` : h`<div class="card muted">Add an envelope first.</div>`}
 
-    <h2>Features</h2>
-    <div class="card">${Object.entries(FEATURES).map(([id, [name, about]]) => h`<label class="check" style="padding:6px 0">
+    <div class="card" style="margin-top:24px">${spendingFrom(state)}</div>
+
+    <h2>Spending categories</h2>
+    <ul class="rows">${state.categories.map((c) => h`<li><button class="row" data-act="edit-category" data-id="${c.id}">
+      <span class="dot" style="--c:${c.color}"></span><span class="grow">${c.name}</span>${c.archived ? h`<span class="tag">hidden</span>` : ''}</button></li>`)}</ul>
+    <button class="btn" style="margin-top:12px" data-act="edit-category">Add category</button>`;
+}
+
+function featureSettings(state, today) {
+  const active = activeEnvelopes(state);
+  const on = (name) => hasFeature(state, name);
+  const { settings: s } = state;
+  const resetTo = ['ask', 'leave', ...leftoverChoices(state).map((e) => e.id)].includes(s.reset.to) ? s.reset.to : 'ask';
+  return h`<div class="card">${Object.entries(FEATURES).map(([id, [name, about]]) => h`<label class="check" style="padding:6px 0">
       <input type="checkbox" data-feature="${id}" ${on(id) ? h`checked` : ''}><span>${name}<br><span class="muted small">${about}</span></span></label>`)}
       ${on('reset') ? h`<label class="field" style="margin-top:8px"><span>Leftover money goes to</span><select data-setting="resetTo">
         ${Object.entries(LEFTOVER_CHOICES).map(([id, label]) => option(id, label, resetTo))}
         ${leftoverChoices(state).map((e) => option(e.id, e.name, resetTo))}</select>
-        <small>${!s.spendingEnvelopeId ? 'Nothing will move until you choose a main spending envelope in Preferences.'
+        <small>${!s.spendingEnvelopeId ? 'Nothing will move until you choose a main spending envelope in Envelopes and buttons.'
           : resetTo === 'leave' ? `Money stays in ${getEnvelope(state, s.spendingEnvelopeId).name} and you won’t be asked.`
             : `Comes from ${getEnvelope(state, s.spendingEnvelopeId).name} when a budget ${periodWord(state)} ends. You confirm it each time.`}</small></label>
       ${resetTo === 'leave' ? '' : h`<button class="link" data-act="edit-reset">Amount to offer: ${s.reset.mode === 'fixed' ? `up to ${formatMoney(s.reset.amountCents)}` : 'everything left over'}</button>`}` : ''}</div>
@@ -383,30 +392,21 @@ export function settings(state, today, version, level = 'strong') {
     <ul class="rows"><li><button class="row" data-act="edit-schedule"><span class="grow"><span class="title">${on('payday') ? 'Pay schedule' : 'How often it starts over'}</span>
       <span class="sub">${on('payday') ? `You get paid ${describeSchedule(s.paySchedule)}. Next: ${showDate(nextPayday(s.paySchedule, today), today)}. ` : ''}${
         on('weekly') ? `This budget ${periodWord(state)}: ${range(budgetPeriod(state, today))}` : ''}</span></span></button></li></ul>` : ''}
-
-    <h2>Appearance</h2>
-    <ul class="rows"><li><button class="row" data-act="go" data-to="appearance"><span class="grow"><span class="title">Theme, colors and background</span>
-      <span class="sub">${THEMES[s.appearance.theme]?.name ?? 'Custom'}, ${MODES[s.appearance.mode].toLowerCase()}${s.appearance.photo ? ', photo background' : ''}</span></span></button></li></ul>
+    ${on('weekly') && ['weekly', 'biweekly'].includes(s.paySchedule.frequency) ? h`<div class="card" style="margin-top:12px"><label class="field"><span>Weeks start on</span><select data-setting="weekStartsOn">
+        ${WEEKDAYS.map((d, i) => h`<option value="${i}" ${s.weekStartsOn === i ? h`selected` : ''}>${d}</option>`)}</select>
+        <small>Budget periods start on this day.</small></label></div>` : ''}
 
     ${on('payouts') ? h`<h2>Recurring payouts</h2>
     ${state.scheduledPayouts.length ? h`<ul class="rows" style="margin-bottom:12px">${state.scheduledPayouts.map((p) => h`<li><button class="row" data-act="edit-payout" data-id="${p.id}"><span class="grow">
       <span class="title">${p.name}</span><span class="sub">${payoutIsPaused(state, p) ? 'Paused, because its envelope is archived. Tap to choose another.'
         : !p.amountCents ? 'No amount yet. Tap to set it up.' : `From ${getEnvelope(state, p.envelopeId).name}. Next: ${showDate(nextPayoutDate(p), today)}`}</span></span>
       <span class="num">${formatMoney(p.amountCents)}</span></button></li>`)}</ul>` : ''}
-    ${active.length ? h`<button class="btn" data-act="edit-payout">Add recurring payout</button>` : h`<div class="card muted">Add an envelope first.</div>`}` : ''}
+    ${active.length ? h`<button class="btn" data-act="edit-payout">Add recurring payout</button>` : h`<div class="card muted">Add an envelope first.</div>`}` : ''}`;
+}
 
-    <h2>Spending categories</h2>
-    <ul class="rows">${state.categories.map((c) => h`<li><button class="row" data-act="edit-category" data-id="${c.id}">
-      <span class="dot" style="--c:${c.color}"></span><span class="grow">${c.name}</span>${c.archived ? h`<span class="tag">hidden</span>` : ''}</button></li>`)}</ul>
-    <button class="btn" style="margin-top:12px" data-act="edit-category">Add category</button>
-
-    <h2>Preferences</h2>
-    <div class="card stack">${spendingFrom(state)}
-      ${on('weekly') && ['weekly', 'biweekly'].includes(s.paySchedule.frequency) ? h`<label class="field"><span>Weeks start on</span><select data-setting="weekStartsOn">
-        ${WEEKDAYS.map((d, i) => h`<option value="${i}" ${s.weekStartsOn === i ? h`selected` : ''}>${d}</option>`)}</select>
-        <small>Budget periods start on this day.</small></label>` : ''}</div>
-
-    <h2>Security</h2>
+function securitySettings(state, today, level) {
+  const { settings: s } = state;
+  return h`<h2>Security</h2>
     <div class="card stack"><p><strong>${LEVELS[level][0]}</strong><br><span class="muted small">${LEVELS[level][1]}</span></p>
       ${level === 'none' ? '' : h`${lockAfterField(s.lockAfter, h`data-setting="lockAfter"`)}
       <button class="btn" data-act="lock">Lock now</button>`}
@@ -425,15 +425,33 @@ export function settings(state, today, version, level = 'strong') {
       <button class="btn main" data-act="backup">Save encrypted backup</button>
       ${level === 'strong' ? '' : h`<button class="btn" data-act="backup-password">Change backup password</button>`}
       <label class="btn" style="position:relative">Restore from a file
-        <input type="file" data-restore accept=".json,application/json" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>
+        <input type="file" data-restore accept=".json,application/json" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>`;
+}
 
-    <h2>Start over</h2>
-    <div class="card stack">
+const startOver = (state) => h`<div class="card stack">
       ${state.isSample ? '' : h`<p>Clear every balance and all history, but keep your envelopes, rules and categories.</p>
         <button class="btn danger" data-act="reset">Reset to empty</button>`}
       <p>${state.isSample ? 'Clear the sample data and choose how to start.' : 'Or choose a new starting setup. This replaces everything, including your envelopes.'}</p>
       <button class="btn danger" data-act="setup-again">Set up again</button></div>
-    <button class="btn" style="margin-top:24px" data-act="story-replay">${welcomeText().replay}</button>
+    <button class="btn" style="margin-top:24px" data-act="story-replay">${welcomeText().replay}</button>`;
+
+/** One of the pages behind the Settings menu, or nothing if there is no such page. */
+export const settingsPage = (state, id, today, level = 'strong') => ({
+  envelopes: () => page(t.settings.envelopes[0], envelopeSettings(state)),
+  features: () => page(t.settings.features[0], featureSettings(state, today)),
+  security: () => page(t.settings.security, securitySettings(state, today, level)),
+  'start-over': () => page(t.settings.startOver[0], startOver(state)),
+}[id]?.());
+
+export function settings(state, today, version) {
+  const { appearance: look, lastBackupAt } = state.settings;
+  const row = (to, title, about) => h`<li><button class="row" data-act="go" data-to="${to}"><span class="grow"><span class="title">${title}</span>
+    <span class="sub">${about}</span></span><span aria-hidden="true">›</span></button></li>`;
+  return h`<h1>Settings</h1>
+    <ul class="rows">${row('settings/envelopes', ...t.settings.envelopes)}${row('settings/features', ...t.settings.features)}
+      ${row('appearance', t.settings.look, `${THEMES[look.theme]?.name ?? 'Custom'}, ${MODES[look.mode].toLowerCase()}${look.photo ? ', photo background' : ''}`)}
+      ${row('settings/security', t.settings.security, t.settings.lastBackup(lastBackupAt ? showDate(lastBackupAt, today) : 'never'))}
+      ${row('settings/start-over', ...t.settings.startOver)}</ul>
     <p class="muted small center" style="margin-top:24px">Version ${version}</p>`;
 }
 
@@ -445,7 +463,7 @@ export function appearance(state, photoReady, deviceIsLight) {
   const color = (key, label, now, hint) => h`<div><label class="field"><span>${label}</span><input type="color" data-look="${key}" value="${now}"><small>${hint}</small></label>
     ${look[key] ? h`<button class="link" data-act="look" data-key="${key}" data-value="">Use the theme’s color</button>` : ''}</div>`;
   return h`<button class="link" data-act="go" data-to="settings">‹ Settings</button>
-    <h1>Appearance</h1>
+    <h1>${t.settings.look}</h1>
     <h2>Theme</h2>
     <div class="card themes">${Object.entries(THEMES).map(([id, t]) => h`<button class="btn" data-act="look" data-key="theme" data-value="${id}" aria-pressed="${id === look.theme}">
       <span class="swatches" style="background:linear-gradient(135deg,${t[mode].bg},${t[mode].to})" aria-hidden="true"><i style="background:${t[mode].accent}"></i></span>${t.name}</button>`)}</div>
@@ -616,7 +634,7 @@ export function leftoverSheet(state, pending) {
   const keep = (label, main) => h`<button type="button" class="btn ${main ? 'main' : ''}" data-act="leftover-keep">${label}</button>`;
   if (!fromId) {
     return h`${dates}<p>You don’t have a main spending envelope, so there is no leftover to move. Your money can stay where it is.</p>
-      ${keep('Leave everything where it is', true)}<button type="button" class="btn" data-act="go" data-to="settings">Choose one in Settings</button>`;
+      ${keep('Leave everything where it is', true)}<button type="button" class="btn" data-act="go" data-to="settings/envelopes">Choose one in Settings</button>`;
   }
   const from = getEnvelope(state, fromId);
   if (!choices.length) {

@@ -68,6 +68,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - Balances change only in `addEntry()` and `change()`, so each balance equals the sum of its history. `commit()` refuses to save if not.
 - `editEntry`, `editMove`, `voidEntry` (delete) and `undoChange` all use `change()`, which records the earlier version in `edits`.
   Transfers and leftover moves are two entries with one `groupId` that always change together. Amounts in archived envelopes can't change.
+- On screen this feature is called "Owed to me" (since 1.12.0). Never show "tab" or "Tabs and lending" for it; a test checks. The code still says tabs. "Loans" is kept for later.
 - Tabs (since 1.9.0, `settings.features.lending`, off until turned on in Settings): `state.people` and `state.tabEntries`. The header of
   `js/tabs.js` describes the records. The tab entry is the original; `syncHistory()` keeps its `lend`, `repaid` or `gift` history entries
   equal to it (same `groupId`), so both sides always change together. Never change one side alone. What is owed and lent out is added up, never stored.
@@ -83,7 +84,8 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - `RATE_CAP` and `SUGGESTED_RATE` are in `js/interest.js`. The cap is 10% a year with compounding counted, and holds for typed, edited, brought-back and restored rates and for the what-if tool.
   Raising it is safe. **Lowering it needs an `upgrade()` step first**, or saved rates above the new cap would make a budget refuse to save or restore.
 - `tests/interest.test.mjs` has a second calculator, written on its own. Keep it apart from `js/interest.js`, and never make one use the other.
-- "What could I have earned?" (`whatIf`) only reads. It must never save anything, and always says "not owed". The app gives no legal or tax advice and says so wherever a rate is chosen.
+- "What could I have earned?" (`whatIf`) only reads. It must never save anything, and always says "not owed". It is a part of the interest screen that opens with a tap.
+- The note about limits and no legal or tax advice is on the form for a rate, once. The interest screen and the what-if part link to it ("Limits and advice"). Keep both links.
 - The PDF uses Helvetica, which is not stored in the file. Lines with other characters, such as emoji, become small pictures with the real text attached.
   Don't use the iPhone's Print command: old reports say it shows blank pages in Home Screen apps. Nothing may be awaited between the tap and `navigator.share`.
 - An envelope with open loans can't be archived, tabs can't be switched off while someone owes money, and no undo may reopen a loan in an archived envelope.
@@ -100,6 +102,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - "Lock again after": minutes keep a non-extractable key in the `open` record until that long after the last tap. `now` and `old`
   (how it worked before 1.5, kept for those who had it) keep nothing. `lock()` erases it. Changing the lock writes all its records at once.
 - `short` and `none` use a separate backup password. Only an encrypt-only key made from it is kept. Backups never use a weak passcode.
+- Settings (since 1.12.0) is a menu of five rows. `settingsPage()` draws the pages at `settings/envelopes`, `settings/features`, `settings/security` and `settings/start-over`; Look is at `appearance`.
+  A new setting goes on one of these pages, never in the menu. A test lists what belongs on each.
+- An envelope's page has "Change", which opens the same form as Settings. A person's page shows Record a payment, Lend more, Make a statement and Interest. Write off and Change name are behind More, which names what is inside it.
 - Welcome story: at most four screens, shown before setup only when there is no saved budget and no `welcomed` record. Settings can
   replay it. Its words live only in `WELCOME_TEXT`; add a language there. Existing users must never be shown it on their own.
 - First run: story, lock, then pick-and-mix setup. A strong passcode also needs an encrypted backup before anything is saved.
@@ -143,6 +148,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   passcode lock, encrypted storage and backups.
 - **Tabs and lending (built, 1.9.0):** lending, payments, gifts, write-offs, Owed to me (called Money out in 1.9.0) and the $10,000 warning.
 - **Statements (built, 1.10.0):** a person's tab as a PDF or text message, with optional agreed terms.
+- **Layout cleanup (built, 1.12.0):** no new features and no change to money, saved data or backups.
 - **Interest (built, 1.11.0):** simple or compound rates on a tab with a cap, interest in payments and statements, and "What could I have earned?".
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

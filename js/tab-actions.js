@@ -2,7 +2,7 @@
 
 import { getEnvelope, voidEntry } from './engine.js';
 import { h } from './html.js';
-import { interestScreen, ratePreview, rateSheet, whatIfResult, whatIfScreen } from './interest-views.js';
+import { interestScreen, ratePreview, rateSheet, whatIfResult } from './interest-views.js';
 import { formatMoney } from './money.js';
 import { canvasPainter, makePdf } from './pdf.js';
 import { buildStatement, showAtFirst, statementText } from './statement.js';
@@ -94,6 +94,7 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
         await save((s) => T.writeOff(s, input), t.saved.writeoff, remove);
       });
     },
+    'person-more'({ id }) { openSheet(T.getPerson(budget(), id).name, W.moreSheet(budget(), id, today()), () => {}); },
     'rename-person'({ id }) {
       openForm(t.renameTitle, W.renameSheet(T.getPerson(budget(), id)), (data) => finish((s) => T.renamePerson(s, id, data.get('name')), t.nameSaved));
     },
@@ -144,6 +145,11 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
         else await finish((s) => T.addRate(s, id, input), t.interest.saved, (added) => (s) => T.voidRate(s, id, added.id));
       });
     },
+    /** Opens the form for a rate at the note about limits, which is only there. */
+    'rate-limits'({ id }) {
+      actions.rate({ id });
+      document.querySelector('#rate-caution').scrollIntoView({ block: 'center' });
+    },
     async 'rate-delete'() {
       const [id, rateId] = rateOf;
       const change = (s) => T.voidRate(s, id, rateId);
@@ -169,7 +175,6 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
     actions,
     preview,
     interest: (id) => interestScreen(budget(), id, today()),
-    whatIf: (id) => whatIfScreen(budget(), id, today()),
     /** Works out a rate again while it is typed: on the form for one, or in "What could I have earned?". Nothing is saved. */
     rateTyped(form) {
       const input = readRateForm(new FormData(form));

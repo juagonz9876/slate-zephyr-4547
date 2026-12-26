@@ -20,7 +20,7 @@ import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -204,14 +204,13 @@ function render() {
     home: () => V.home(state, today),
     payday: () => B.hasFeature(state, 'payday') && V.payday(state, payForm, payForm.step === 'amount' ? null : B.previewPayday(state, payForm), today),
     spending: () => V.spending(state, filter, today),
-    settings: () => V.settings(state, today, VERSION, session.level),
+    settings: () => V.settingsPage(state, id, today, session.level) ?? V.settings(state, today, VERSION),
     envelope: () => V.envelope(state, id, today, limit),
     history: () => V.history(state, filter, today, limit),
     'owed-to-me': () => B.hasFeature(state, 'lending') && owedToMe(state, today),
     person: () => B.hasFeature(state, 'lending') && personTab(state, id, today),
     statement: () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'statements') && lending.statement(id),
     interest: () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'interest') && lending.interest(id),
-    'what-if': () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'interest') && lending.whatIf(id),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
@@ -221,7 +220,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'what-if': 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -604,10 +603,6 @@ const actions = {
   'choose-left'() {
     openSheet('Left to spend', V.leftSheet(state), (data) => finish((s) => B.setCounted(s, data.getAll('counted')), 'Saved'));
   },
-  search() {
-    go('history');
-    setTimeout(() => $('[data-filter=historySearch]')?.focus(), 50);
-  },
   'clear-search'() {
     Object.assign(filter, { historySearch: '', historyEnvelopeId: '', historyFrom: '', historyTo: '' });
     limit = 50;
@@ -818,7 +813,7 @@ const actions = {
   // The welcome story
   'story-step': ({ to }) => showStory(Number(to)),
   async 'story-end'() {
-    if (state) { go('settings'); return; }
+    if (state) { go('settings/start-over'); return; }
     showGate(G.welcome());
     await write('welcomed', true).catch((e) => console.warn(e)); // then it only shows once more
   },

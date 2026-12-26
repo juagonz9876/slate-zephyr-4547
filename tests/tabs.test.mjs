@@ -168,7 +168,7 @@ test('undo: works the same from the envelope’s history as from the tab', () =>
   assert.deepEqual([x.voided, bal(s, SAVE), T.totalOwed(s)], [true, 100000, 0]);
   B.undoChange(s, h.id);
   assert.deepEqual([x.voided, bal(s, SAVE), T.totalOwed(s)], [undefined, 60000, 40000]);
-  assert.throws(() => B.editEntry(s, h.id, { amountCents: 1, date: DAY, note: 'x', today: DAY }), /belongs to a tab/);
+  assert.throws(() => B.editEntry(s, h.id, { amountCents: 1, date: DAY, note: 'x', today: DAY }), /belongs to Owed to me/);
   good(s);
 });
 
@@ -233,10 +233,33 @@ test('archiving: a payment’s envelope can’t change while archived either', (
   good(s);
 });
 
+test('a person’s page: two main buttons, and the rest behind More', () => {
+  const s = budget();
+  const x = lend(s, 'Sam');
+  const page = () => String(W.personTab(s, x.personId, DAY));
+  const acts = (html) => [...String(html).matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]).filter((a) => !['go', 'tab-entry'].includes(a));
+  assert.deepEqual(acts(page()), ['pay', 'lend', 'person-more']);
+  assert.match(page(), /Lend more[\s\S]*More<\/span><span class="muted">Write off, Change name/);
+  assert.deepEqual(acts(W.moreSheet(s, x.personId, DAY)), ['write-off', 'rename-person']);
+  B.setFeature(s, 'statements', true, DAY);
+  B.setFeature(s, 'interest', true, DAY);
+  assert.match(page(), /data-to="statement\/[\s\S]*data-to="interest\/[^>]*><span>Interest<\/span><span class="muted">No interest[\s\S]*data-act="person-more"/);
+  pay(s, x.personId, x.amountCents);
+  assert.deepEqual(acts(page()), ['lend', 'person-more']);
+  assert.deepEqual(acts(W.moreSheet(s, x.personId, DAY)), ['rename-person']);
+});
+
+test('words: the old names for this feature are gone', () => {
+  const all = [];
+  const collect = (v) => { if (typeof v === 'string') all.push(v); else if (typeof v === 'function') all.push(String(v)); else Object.values(v).forEach(collect); };
+  collect(TEXT.en);
+  for (const words of all) assert.doesNotMatch(words, /\btabs?\b|lend from this/i);
+});
+
 test('switch: starts off, changes nothing while off, and can’t hide open loans', () => {
   const s = budget(false);
   assert.equal(newBudget(DAY, { envelopes: [{ key: 'fun' }] }).settings.features.lending, false);
-  refused(s, (c) => lend(c, 'Sam'), /Turn on Tabs and lending/);
+  refused(s, (c) => lend(c, 'Sam'), /Turn on Owed to me/);
   assert.doesNotMatch(String(V.home(s, DAY)), /owed-to-me|lent out/);
   B.setFeature(s, 'lending', true, DAY);
   const x = lend(s, 'Sam');
@@ -244,13 +267,13 @@ test('switch: starts off, changes nothing while off, and can’t hide open loans
   const p = pay(s, x.personId, 40000);
   B.setFeature(s, 'lending', false, DAY);
   good(s);
-  refused(s, (c) => T.voidTabEntry(c, p.id), /Turn on Tabs and lending/);
+  refused(s, (c) => T.voidTabEntry(c, p.id), /Turn on Owed to me/);
 });
 
 test('people: names are required and not repeated', () => {
   const s = budget();
   lend(s, 'Sam');
-  refused(s, (c) => T.lend(c, { newName: ' sam ', envelopeId: SAVE, amountCents: 1, date: DAY, note: 'x', today: DAY }), /already have a tab for Sam/);
+  refused(s, (c) => T.lend(c, { newName: ' sam ', envelopeId: SAVE, amountCents: 1, date: DAY, note: 'x', today: DAY }), /Sam is already in Owed to me/);
   refused(s, (c) => lend(c, ' '), /Enter the person/);
   refused(s, (c) => lend(c, 'Riley', { note: ' ' }), /short note/);
   refused(s, (c) => lend(c, 'Riley', { amountCents: 0 }), /above \$0\.00/);

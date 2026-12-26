@@ -12,7 +12,7 @@ import { finish, option } from './views.js';
 const words = t.interest;
 const cap = RATE_CAP / 1000;
 const field = (label, inside, help = '') => h`<label class="field"><span>${label}</span>${inside}${help ? h`<small>${help}</small>` : ''}</label>`;
-const caution = h`<div class="notice" style="margin-top:16px">${words.caution}</div>`;
+const limits = (id) => h`<button type="button" class="link" data-act="rate-limits" data-id="${id}">${words.limits}</button>`;
 const backTo = (to, label) => h`<button class="link" data-act="go" data-to="${to}">${t.statement.back(label)}</button>`;
 
 /** What a tab's rate is on a date, in a few words. */
@@ -34,13 +34,13 @@ export function interestScreen(state, id, today) {
       <p class="muted">${rateNow(person, today)}. ${words.soFar(formatMoney(sum('interestPaid')), sum('interestWritten') ? formatMoney(sum('interestWritten')) : '')}</p>
       <button class="btn main" style="margin-top:14px" data-act="rate" data-id="${id}">${rates.length ? words.change : words.add}</button>
       ${sum('interest') ? h`<button class="btn" style="margin-top:10px" data-act="pay" data-id="${id}">${t.recordPayment}</button>` : ''}
-      <button class="btn" style="margin-top:10px" data-act="go" data-to="what-if/${id}">${words.whatIf}</button></section>
+      ${limits(id)}</section>
     <h2>${words.rates}</h2>
     ${rates.length ? h`<ul class="rows">${rates.map((r) => rateRow(person, r))}</ul>` : h`<div class="card muted">${words.noRates}</div>`}
     ${earning.length ? h`<h2>${words.perCharge}</h2><div class="card"><ul class="parts">${earning.map((c) => h`<li><span>${c.charge.note}<br><span class="muted small">${
       words.earned(formatMoney(c.interest + c.interestPaid + c.interestWritten), formatMoney(c.interestPaid + c.interestWritten))}</span></span><span class="num">${formatMoney(c.interest)}</span></li>`)}</ul></div>` : ''}
-    <div class="card stack" style="margin-top:20px"><p class="muted small">${words.how}</p><p class="muted small">${words.notSaved}</p></div>
-    ${caution}`;
+    <details class="fold"><summary>${words.whatIf}</summary>${whatIfPart(state, id, today)}</details>
+    <div class="card stack" style="margin-top:20px"><p class="muted small">${words.how}</p><p class="muted small">${words.notSaved}</p></div>`;
 }
 
 const rateFields = (rate, kinds) => h`${field(words.kind, h`<select name="kind" data-rate-form>${kinds.map((k) => option(k, words.kinds[k], rate.kind))}</select>`)}
@@ -64,7 +64,7 @@ export function rateSheet(rate, today) {
   return h`${rateFields(now, ['simple', 'compound', 'none'])}
     <p id="rate-preview" class="muted small" aria-live="polite">${ratePreview({ kind: now.kind, percent: showRate(now.milli), per: now.per, from: today })}</p>
     ${field(words.start, h`<input type="date" name="from" value="${rate?.from ?? today}">`, words.startHelp)}
-    <p class="muted small">${words.caution}</p>
+    <div class="notice" id="rate-caution" style="margin:0">${words.caution}</div>
     ${finish(rate ? t.saveChanges : t.save)}
     ${rate ? h`<button type="button" class="btn danger" data-act="rate-delete">${words.delete}</button>${earlier}` : ''}`;
 }
@@ -80,16 +80,15 @@ export function whatIfResult(state, id, input, today) {
         <div class="line total"><span class="grow">${words.total}</span><span class="num">${formatMoney(found.total)}</span></div>`}</div>`;
 }
 
-export function whatIfScreen(state, id, today) {
-  const person = getPerson(state, id);
+/** The part of the interest screen that opens with a tap. */
+export function whatIfPart(state, id, today) {
   const first = openCharges(state, { personId: id })[0]?.charge.date;
-  const top = h`${backTo(`interest/${id}`, words.title)}<h1>${words.whatIf}</h1>`;
-  if (!first) return h`${top}<div class="card muted">${words.noCharges}</div>`;
+  if (!first) return h`<div class="card muted">${words.noCharges}</div>`;
   const input = { ...SUGGESTED_RATE, percent: showRate(SUGGESTED_RATE.milli), from: first };
-  return h`${top}<p class="muted" style="margin-bottom:12px">${person.name}. ${words.whatIfHelp}</p>
+  return h`<p class="muted" style="margin-bottom:12px">${words.whatIfHelp}</p>
     <form class="card stack" data-form="what-if" data-person="${id}">${rateFields(SUGGESTED_RATE, ['simple', 'compound'])}
       ${field(words.start, h`<input type="date" name="from" data-rate-form value="${first}" max="${today}">`)}
       <p class="muted small">${words.most(cap)}</p></form>
     <div id="what-if-result" aria-live="polite">${whatIfResult(state, id, input, today)}</div>
-    <p class="muted small" style="margin:12px 0">${words.assumes}</p>${caution}`;
+    <p class="muted small" style="margin:12px 0">${words.assumes}</p>${limits(id)}`;
 }

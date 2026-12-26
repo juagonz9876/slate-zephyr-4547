@@ -4,7 +4,7 @@
 
 export const TEXT = {
   en: {
-    feature: ['Tabs and lending', 'Lend or give money from an envelope, and keep track of who owes you.'],
+    feature: ['Owed to me', 'Lend or give money from an envelope, and keep track of who owes you.'],
 
     // Kinds of history entries, for search and rows
     types: { lend: 'Lent', repaid: 'Paid back', interest: 'Interest', gift: 'Gift' },
@@ -18,26 +18,41 @@ export const TEXT = {
     nobodyOwes: 'Nobody owes you',
     lentOut: (amount) => `${amount} lent out`,
     available: (available, lent) => `${available} available, ${lent} lent out`,
-    lendFrom: 'Lend from this envelope',
+    lendFrom: 'Lend or give money',
+    changeEnvelope: 'Change',
+    searchAndHistory: 'Search and history',
+
+    // Settings: a short menu, and the names of its pages
+    settings: {
+      back: '‹ Settings',
+      envelopes: ['Envelopes and buttons', 'Envelopes, quick-add buttons, spending categories'],
+      features: ['Features', 'Turn extras on or off, and set them up'],
+      look: 'Look',
+      security: 'Security and backup',
+      lastBackup: (date) => `Lock, passcode, restore. Last backup: ${date}`,
+      startOver: ['Start over', 'Reset, set up again, or replay the welcome'],
+    },
 
     // Owed to me
     home: '‹ Home',
     totalOwed: 'In total',
     notSpendable: 'This is not in Left to spend, because it may not come back.',
-    emptyOwed: 'No one has a tab yet. Lend money from an envelope, or record what someone already owes you.',
-    addToTab: 'Lend or give money',
+    emptyOwed: 'Nobody owes you yet. Lend money from an envelope, or record what someone already owes you.',
+    lendOrGive: 'Lend or give money',
+    lendMore: 'Lend more',
     settled: 'Nothing owed',
-    seeTab: 'See the whole tab',
-    more: (count) => (count === 1 ? '1 more charge on the tab' : `${count} more charges on the tab`),
+    seeAll: 'See all charges and payments',
+    more: (count) => (count === 1 ? '1 more charge' : `${count} more charges`),
     onlyGifts: 'Gifts only',
 
-    // One person's tab
+    // One person's page
     back: '‹ Owed to me',
     owes: 'Owes you',
     totals: (lent, paid, written) => `Charged ${lent}. Paid back ${paid}.${written ? ` Written off ${written}.` : ''}`,
     recordPayment: 'Record a payment',
     writeOff: 'Write off',
     rename: 'Change name',
+    moreMenu: 'More',
     charges: 'Charges',
     paymentsAndWriteOffs: 'Payments and write-offs',
     gifts: 'Gifts',
@@ -56,7 +71,7 @@ export const TEXT = {
     edited: 'edited',
 
     // The switch for statements, the statement itself and its agreed terms
-    statementFeature: ['Statements', 'Make a record of someone’s tab to share or save as a PDF. This also turns on Tabs and lending.'],
+    statementFeature: ['Statements', 'Make a record of what someone owes you, to share or save as a PDF. This also turns on Owed to me.'],
     statement: {
       open: 'Make a statement',
       back: (name) => `‹ ${name}`,
@@ -120,7 +135,7 @@ export const TEXT = {
     },
 
     // Interest
-    interestFeature: ['Interest', 'Charge a small, fair rate on someone’s tab, or see what you could have earned. This also turns on Tabs and lending.'],
+    interestFeature: ['Interest', 'Charge a small, fair rate on what someone owes you, or see what you could have earned. This also turns on Owed to me.'],
     interest: {
       title: 'Interest',
       open: 'Interest',
@@ -133,13 +148,14 @@ export const TEXT = {
       alsoOwed: (interest) => `Includes ${interest} interest, which is not counted as lent out.`,
       left: (amount) => `plus ${amount} interest`,
       rates: 'Rates',
-      noRates: 'This tab has no interest.',
+      noRates: 'No interest is set for this person.',
       add: 'Add interest',
       change: 'Set a new rate',
       perCharge: 'How it adds up',
       earned: (earned, paid) => `${earned} earned, ${paid} paid or written off`,
       how: 'A full week, month or year earns exactly the rate, counted from each charge’s date or the rate’s date, whichever is later. Part of one is counted by days. Simple interest is rounded to the cent once. Compound interest is rounded each time it is added, and what is added earns interest too. A new rate starts from what was lent, not from interest owed before.',
       notSaved: 'Interest is worked out from the dates each time you look. It only becomes money in an envelope when it is paid.',
+      limits: 'Limits and advice',
       caution: 'Some places set their own limits on interest, and some are lower. The app can’t check where you live, so look up the rules before you charge interest. This is not legal or tax advice.',
 
       // The form for a rate
@@ -170,14 +186,14 @@ export const TEXT = {
 
       // What could I have earned?
       whatIf: 'What could I have earned?',
-      whatIfHelp: 'See what this tab would have earned at a rate you choose. It only looks. Nothing is saved, and no amount changes.',
+      whatIfHelp: 'See what you would have earned at a rate you choose. It only looks. Nothing is saved, and no amount changes.',
       notOwed: 'Not owed',
       notOwedWhy: (name) => `${name} does not owe this. It is only a what-if.`,
       couldHave: 'Could have earned',
       byMonth: 'Month by month',
       total: 'Total, not owed',
-      assumes: 'It uses the charges on the tab, and takes off what was paid back or written off on the day it happened. It assumes no interest was paid along the way.',
-      noCharges: 'There are no charges on this tab yet.',
+      assumes: 'It uses this person’s charges, and takes off what was paid back or written off on the day it happened. It assumes no interest was paid along the way.',
+      noCharges: 'There are no charges yet.',
       nothingYet: 'That would not have earned anything yet.',
 
       openFor: (name) => `Open interest for ${name}`,
@@ -226,7 +242,7 @@ export const TEXT = {
     backToSource: 'Back to the envelope it came from',
     keepPlaces: 'The same envelopes as now',
     fallback: 'Charges with no envelope go to',
-    writeOffHelp: 'The person stops owing this. No envelope changes, because the money already left. The record stays on the tab.',
+    writeOffHelp: 'The person stops owing this. No envelope changes, because the money already left. The record stays in the list.',
     writeOffAmount: 'Amount to write off',
     everything: 'Leave empty for everything left',
     reason: 'Why?',
@@ -235,7 +251,7 @@ export const TEXT = {
     previewPart: (envelope, amount, what) => `${envelope} gets ${amount} for “${what}”.`,
     previewExtra: (amount) => `${amount} is more than what is owed. You can add it as normal money in.`,
     previewEmpty: 'Enter an amount to see where it goes.',
-    linked: 'The envelope and the tab change together.',
+    linked: 'The envelope and this entry change together.',
 
     // Sheets and messages
     lendTitle: 'Lend or give money',
@@ -260,34 +276,34 @@ export const TEXT = {
     isBack: 'It’s back',
     deleteTitle: 'Delete this?',
     deleteYes: 'Delete',
-    deleteStays: 'It stays on the tab, marked deleted, and you can bring it back.',
+    deleteStays: 'It stays in the list, marked deleted, and you can bring it back.',
     extraTitle: (name, owed) => `${name} only owes ${owed}`,
     extraAsk: (extra, envelope) => `Add the extra ${extra} to ${envelope} as normal money in?`,
     extraYes: 'Save both',
     extraNote: (name) => `Extra from ${name}`,
 
-    // Losing tabs with a reset, a new setup or a restore
-    losesTabs: (count) => ` This also deletes the tabs of ${count === 1 ? '1 person' : `${count} people`}.`,
-    replacesTabs: (now, then) => ` The app has tabs for ${now === 1 ? '1 person' : `${now} people`} now, and the backup has ${then}.`,
+    // Losing what people owe with a reset, a new setup or a restore
+    losesTabs: (count) => ` This also deletes the Owed to me records of ${count === 1 ? '1 person' : `${count} people`}.`,
+    replacesTabs: (now, then) => ` The app has Owed to me records for ${now === 1 ? '1 person' : `${now} people`} now, and the backup has ${then}.`,
 
     // Problems
     cantArchive: 'Not yet',
     stillOwes: (name, amount) => `${name} still owes ${amount}`,
     fromEnvelope: (list, envelope) => `${list} from ${envelope}. Settle or write off the loan first, so it stays in view.`,
-    openTab: (name) => `Open ${name}’s tab`,
-    cantTurnOff: (list) => `${list}. Tabs can be turned off once nobody owes you.`,
+    openPerson: (name) => `Open ${name}’s page`,
+    cantTurnOff: (list) => `${list}. You can turn off Owed to me once nobody owes you.`,
     errors: {
       noPerson: 'That person no longer exists.',
       noEntry: 'That entry no longer exists.',
       name: 'Enter the person’s name.',
-      sameName: (name) => `You already have a tab for ${name}. Pick it from the list, or use a different name.`,
+      sameName: (name) => `${name} is already in Owed to me. Pick that name from the list, or use a different one.`,
       describe: 'Add a short note about what it was for.',
       source: 'Choose which envelope it comes out of.',
       destination: 'Choose which envelope the money goes into.',
       positive: 'Enter an amount above $0.00.',
       date: 'Pick a valid date.',
       future: 'The date can’t be in the future.',
-      off: 'Turn on Tabs and lending in Settings first.',
+      off: 'Turn on Owed to me in Settings first.',
       nothingOwed: (name) => `${name} doesn’t owe you anything.`,
       tooMuch: (name, owed) => `${name} only owes ${owed}.`,
       tooMuchOnCharge: (what, left) => `Only ${left} is left on “${what}”.`,
@@ -298,7 +314,7 @@ export const TEXT = {
       editDeleted: 'A deleted entry can’t be edited. Bring it back first.',
       noEarlier: 'There is no earlier version to go back to.',
       archived: (envelope, name) => `This would leave ${name} owing money from ${envelope}, which is archived. Bring ${envelope} back in Settings first.`,
-      together: 'This entry belongs to a tab. Change it there.',
+      together: 'This entry belongs to Owed to me. Change it there.',
     },
   },
 };

@@ -46,5 +46,5 @@ test('welcome: only a clear sideways swipe turns the page', () => {
 });
 
 test('welcome: Settings can replay it', () => {
-  assert.match(String(V.settings(sampleState('2026-12-18'), '2026-12-18', 'x')), /data-act="story-replay">Replay welcome</);
+  assert.match(String(V.settingsPage(sampleState('2026-12-18'), 'start-over', '2026-12-18')), /data-act="story-replay">Replay welcome</);
 });

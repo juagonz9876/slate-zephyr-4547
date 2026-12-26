@@ -190,7 +190,7 @@ test('switch: starts off, needs tabs, and keeps agreed terms while off', () => {
   assert.equal(s.settings.features.statements, true); // a refused switch changes nothing
   B.setFeature(s, 'statements', false, DAY);
   assert.doesNotMatch(String(W.personTab(s, id, DAY)), /statement|a month/i);
-  assert.match(String(V.settings(s, DAY, 'x')), /data-feature="statements"/);
+  assert.match(String(V.settingsPage(s, 'features', DAY)), /data-feature="statements"/);
   B.setFeature(s, 'statements', true, DAY);
   assert.equal(T.getTerms(s, id).text, TERMS.text);
 });

@@ -141,6 +141,14 @@ button.row:active { background: var(--raised); }
 .envelope .name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .envelope .amount { font-size: 23px; font-weight: 700; letter-spacing: -.02em; }
 .envelope .lent { font-size: 14px; white-space: normal; }
+.pair.even { align-items: stretch; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.top h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.top .btn { margin: 0; flex: none; }
+.fold { margin-top: 20px; padding: 0 16px; border-radius: var(--radius); background: var(--card); }
+.fold[open] { padding-bottom: 10px; }
+.fold > summary { padding: 15px 0; color: var(--link); font-weight: 600; cursor: pointer; }
+.fold .card { background: var(--raised); }
 .btn.split { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .person { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .person .link { overflow-wrap: anywhere; min-width: 0; text-align: left; font-size: 20px; }
