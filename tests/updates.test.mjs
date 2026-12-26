@@ -58,7 +58,7 @@ for (const { version, state, backup, passcode } of releases) {
 
 /** Makes one update step itself stop, by the data version it leads to: older data can't already have what that step adds. */
 const FORCED = [[7, (s) => { s.tabEntries = [{ id: 'unexpected' }]; }], [8, (s) => { s.settings.features.statements = 'unexpected'; }],
-  [9, (s) => { s.settings.features.interest = 'unexpected'; }]];
+  [9, (s) => { s.settings.features.interest = 'unexpected'; }], [10, (s) => { s.debts = [{ id: 'unexpected' }]; }]];
 
 test('updates: tabs and lending start switched off and empty', () => {
   for (const { state } of releases.filter((r) => r.state.schemaVersion < 7)) {
@@ -81,6 +81,16 @@ test('updates: interest starts switched off, and no tab has any', () => {
     assert.equal(s.settings.features.interest, false);
     assert.ok([...s.people, ...s.tabEntries].every((x) => !('interest' in x)));
   }
+});
+
+test('updates: "I owe" adds one empty list and a switch that is off, and rewrites nothing', () => {
+  for (const { state } of releases.filter((r) => r.state.schemaVersion === 9)) {
+    const { debts, ...s } = B.openSaved(JSON.stringify(state));
+    assert.deepEqual([debts, s.settings.features.owing], [[], false]);
+    delete s.settings.features.owing;
+    assert.deepEqual({ ...s, schemaVersion: 9 }, state);
+  }
+  for (const { state } of releases.filter((r) => r.state.schemaVersion < 9)) assert.deepEqual(B.openSaved(JSON.stringify(state)).debts, []);
 });
 
 test('updates: every update step that is forced to fail stops there, and the saved data is not touched', () => {

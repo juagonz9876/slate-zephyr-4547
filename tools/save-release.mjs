@@ -64,6 +64,21 @@ if (T) {
     T.writeOff(s, { ...cover, personId: old.personId, which: 'lent', amountCents: 50 });
   }
 }
+const D = await load('js/debts.js').catch(() => null); // "I owe" exists since 1.13.0
+if (D) {
+  B.setFeature(s, 'owing', true, DAY);
+  const all = { date: DAY, today: DAY };
+  const phone = D.addDebt(s, { ...all, name: 'Phone', totalCents: 10000, alreadyPaidCents: 1000, cash: null,
+    schedule: ['2026-12-10', '2026-12-24', '2027-01-07', '2027-01-21'].map((date) => ({ date, cents: 2500 })) });
+  const paid = D.payDebt(s, phone.id, { ...all, amountCents: 1500, envelopeId: 'env-savings' });
+  D.editDebtEntry(s, paid.id, { ...all, amountCents: 1600, envelopeId: 'env-spending' });
+  D.voidDebtEntry(s, D.payDebt(s, phone.id, { ...all, amountCents: 100, envelopeId: 'env-savings' }).id);
+  D.forgiveDebt(s, phone.id, { ...all, amountCents: 400 });
+  D.editDebt(s, phone.id, { ...all, name: 'Phone', totalCents: 11000, schedule: phone.schedule, cash: null });
+  const cash = D.addDebt(s, { ...all, name: 'Zoë', totalCents: 2000, cash: { envelopeId: 'env-savings', cents: 2000 } });
+  D.payDebt(s, cash.id, { ...all, amountCents: 500, envelopeId: 'env-savings' });
+  D.voidDebt(s, D.addDebt(s, { ...all, name: 'Old one', totalCents: 700, cash: { envelopeId: 'env-savings', cents: 700 } }).id);
+}
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);
 B.checkState(s);

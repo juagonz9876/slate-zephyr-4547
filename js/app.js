@@ -14,13 +14,16 @@ import {
   createBackupKey, createDeviceKey, createKey, deviceSession, openWithKey, openWithPasscode, readBox, seal, staysOpen, waitMs,
 } from './vault.js';
 import { suggestPassphrase } from './words.js';
+import { debtActions } from './debt-actions.js';
+import { debtPage, iOwe } from './debt-views.js';
+import { debtOf } from './debts.js';
 import { tabActions } from './tab-actions.js';
 import { owedToMe, personTab } from './tab-views.js';
 import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.12.0';
+const VERSION = '1.13.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -211,6 +214,8 @@ function render() {
     person: () => B.hasFeature(state, 'lending') && personTab(state, id, today),
     statement: () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'statements') && lending.statement(id),
     interest: () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'interest') && lending.interest(id),
+    'i-owe': () => B.hasFeature(state, 'owing') && iOwe(state, today),
+    debt: () => B.hasFeature(state, 'owing') && debtPage(state, id, today),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
@@ -220,7 +225,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -552,7 +557,7 @@ const amountFrom = (data, key = 'amount') => {
 
 /** Saves a change and says so. `undo` gets the change's result and returns the change that takes it back. */
 async function finish(change, message, undo = null) {
-  const undoable = (s) => JSON.stringify([s?.history, s?.tabEntries, s?.people]);
+  const undoable = (s) => JSON.stringify([s?.history, s?.tabEntries, s?.people, s?.debts]);
   const before = undoable(state);
   const result = await commit(change);
   const same = before === undoable(state);
@@ -629,6 +634,9 @@ const actions = {
     const entry = state.history.find((x) => x.id === id);
     const onTab = tabEntryOf(state, entry);
     if (onTab) { actions['tab-entry']({ id: onTab.id }); return; }
+    const owed = debtOf(state, entry);
+    if (owed && !B.hasFeature(state, 'owing')) throw new B.BudgetError(t.debts.errors.off);
+    if (owed) { if (owed.x) actions['debt-entry']({ id: owed.x.id }); else if (owed.debt.voided) go(`debt/${owed.debt.id}`); else actions['debt-edit']({ id: owed.debt.id }); return; }
     openSheet(entry.voided ? 'Deleted entry' : 'Edit entry', V.entrySheet(state, entry, today), async (data) => {
       if (entry.voided) return;
       const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
@@ -889,8 +897,8 @@ const actions = {
 };
 
 const lending = tabActions({ budget: () => state, today: () => today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut, toast, exportFile, shareText });
-Object.assign(actions, lending.actions);
-const losesTabs = () => (state?.people.length ? t.losesTabs(state.people.length) : '');
+Object.assign(actions, lending.actions, debtActions({ budget: () => state, today: () => today, go, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut }));
+const losesTabs = () => (state?.people.length ? t.losesTabs(state.people.length) : '') + (state?.debts.length ? t.debts.loses(state.debts.length) : '');
 
 function replace(target, source) {
   Object.keys(target).forEach((k) => delete target[k]);
@@ -1152,7 +1160,7 @@ function readBackup(text) {
 async function confirmRestore({ next, photo: found }) {
   const newest = B.sortedHistory(next)[0];
   const yes = await ask('Replace everything with this backup?',
-    `It has ${next.history.length} history entries${newest ? `, the latest from ${showDate(newest.date, today)}` : ''}. What’s in the app now will be replaced.${state.people.length ? t.replacesTabs(state.people.length, next.people.length) : ''}`, 'Restore backup');
+    `It has ${next.history.length} history entries${newest ? `, the latest from ${showDate(newest.date, today)}` : ''}. What’s in the app now will be replaced.${state.people.length ? t.replacesTabs(state.people.length, next.people.length) : ''}${state.debts.length ? t.debts.replaces(state.debts.length, next.debts.length) : ''}`, 'Restore backup');
   if (!yes) return;
   await photoLoad;
   const nextPhoto = found ?? (next.settings.appearance.photo ? photo : null);

@@ -50,6 +50,8 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/interest-views.js` | The interest screen, the form for a rate, and "What could I have earned?". Its buttons are in `js/tab-actions.js` |
 | `js/statement.js` | What a statement says: one list of parts, from which the preview, the PDF and the text message are all made |
 | `js/statement-views.js` | The statement screen and the form for agreed terms. Its buttons are in `js/tab-actions.js` |
+| `js/debts.js` | Every rule for "I owe": debts, payments, forgiven amounts, payment dates, and `verifyDebts()` |
+| `js/debt-views.js`, `js/debt-actions.js` | Screens, forms and buttons for "I owe" |
 | `js/pdf.js` | Writes the PDF by hand, with no library |
 | `js/text.js` | The words for everything added since 1.9.0, by language |
 | `js/search.js` | The one search used by History and Spending, and the names of entry types |
@@ -91,6 +93,12 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - An envelope with open loans can't be archived, tabs can't be switched off while someone owes money, and no undo may reopen a loan in an archived envelope.
 - An error with `links` opens a sheet with buttons to where it can be fixed (`showLinks`).
 - "Just record it" is a charge with `envelopeId: null`, for money owed from before the app. Write-offs and these charges have no history entry, so they show only on the tab.
+- "I owe" (since 1.13.0, `settings.features.owing`, off until turned on in Settings): `state.debts`. The header of `js/debts.js` describes the records.
+  A debt never changes an envelope or Left to spend by itself. Only payments (`debt`) and borrowed cash (`borrowed`) have history entries, written only by `sync()`.
+  Total = paid + forgiven + left, always. What is left is added up, never stored. No interest is calculated: the person raises the total. Borrowed cash never follows the total.
+- `verifyDebts()` checks the raw debts before every save and on every restore. Extend it, and its list of damages in `tests/debts.test.mjs`, for every new field.
+- Payment dates are covered oldest first by anything paid or forgiven. The app never assumes a payment happened: a passed date only says "not marked paid".
+- Keep "I owe" simple: two screens and three forms. Deleting a debt takes back its payments and borrowed cash; its entries keep their own state, so "Bring it back" restores everything.
 - New words go in `js/text.js`, never inside screens or rules. A test checks this. Older screens still hold their own words.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
@@ -150,5 +158,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Statements (built, 1.10.0):** a person's tab as a PDF or text message, with optional agreed terms.
 - **Layout cleanup (built, 1.12.0):** no new features and no change to money, saved data or backups.
 - **Interest (built, 1.11.0):** simple or compound rates on a tab with a cap, interest in payments and statements, and "What could I have earned?".
+- **I owe (built, 1.13.0):** debts to others with payments, optional exact dates and forgiven amounts. No interest.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

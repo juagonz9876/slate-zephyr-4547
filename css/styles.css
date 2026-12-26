@@ -153,6 +153,10 @@ button.row:active { background: var(--raised); }
 .person { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .person .link { overflow-wrap: anywhere; min-width: 0; text-align: left; font-size: 20px; }
 .amount-side { text-align: right; }
+.debt > .row { padding: 0; align-items: flex-start; }
+.debt > .btn { margin-top: 12px; }
+.fold .debt { margin-top: 12px; }
+.drop { flex: none; width: 52px; padding: 0; }
 .meter { height: 6px; border-radius: 3px; background: var(--track); margin-top: 8px; overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
 

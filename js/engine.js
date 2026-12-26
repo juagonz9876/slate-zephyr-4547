@@ -5,9 +5,10 @@ import { MAX_CENTS } from './money.js';
 import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, periodOf, previousMonth } from './dates.js';
 import { MAX_DIM, MODES, defaultLook } from './theme.js';
 import { refuseIfInterest, refuseIfLent, refuseIfOwed, tabEntryOf, undoTabEntry, verifyTabs, voidTabEntry } from './tabs.js';
+import { debtOf, refuseIfIOwe, verifyDebts } from './debts.js';
 import { t } from './text.js';
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -124,6 +125,9 @@ function needReason(state, envelopeId, note) {
 
 const findEntry = (state, id) => state.history.find((h) => h.id === id) ?? fail('That entry no longer exists.');
 
+/** Debt payments and borrowed cash change only through debts.js. */
+const refuseDebts = (state, entry) => debtOf(state, entry) && fail(t.debts.errors.together);
+
 /** Transfers and leftover moves have two halves that always change together. */
 export const isMove = (entry) => entry.type === 'transfer' || entry.type === 'leftover';
 const partsOf = (state, entry) => (isMove(entry) ? state.history.filter((h) => h.type === entry.type && h.groupId === entry.groupId) : [entry]);
@@ -158,6 +162,7 @@ export function editEntry(state, entryId, { amountCents, date, note, categoryId,
   const entry = findEntry(state, entryId);
   if (entry.voided) fail('A deleted entry can’t be edited. Bring it back first.');
   if (tabEntryOf(state, entry)) fail(t.errors.together);
+  refuseDebts(state, entry);
   if (isMove(entry)) fail('Both halves of a move change together.');
   needPositive(amountCents);
   notFuture(date, today);
@@ -197,6 +202,7 @@ export function voidEntry(state, entryId) {
   const entry = findEntry(state, entryId);
   const onTab = tabEntryOf(state, entry);
   if (onTab) { voidTabEntry(state, onTab.id); return entry; }
+  refuseDebts(state, entry);
   const at = new Date().toISOString();
   if (!entry.voided) partsOf(state, entry).filter((h) => !h.voided).forEach((h) => change(state, h, { amountCents: 0, voided: true }, at));
   return entry;
@@ -212,6 +218,7 @@ export function undoChange(state, entryId) {
   const entry = findEntry(state, entryId);
   const onTab = tabEntryOf(state, entry);
   if (onTab) { undoTabEntry(state, onTab.id); return entry; }
+  refuseDebts(state, entry);
   const parts = partsOf(state, entry);
   const latest = parts.map((h) => h.edits?.at(-1)?.at ?? '').sort().at(-1);
   const changed = parts.filter((h) => (entry.voided ? h.voided : h.edits?.at(-1)?.at === latest));
@@ -228,14 +235,14 @@ export function undoChange(state, entryId) {
   return entry;
 }
 
-/** True when every envelope still equals the sum of its history, and every tab adds up. Checked before every save. */
+/** True when every envelope still equals the sum of its history, and every tab and debt adds up. Checked before every save. */
 export function balancesHold(before, after) {
   const gaps = (state) => {
     const found = new Map(state.envelopes.map((e) => [e.id, e.balanceCents]));
     for (const h of state.history) found.set(h.envelopeId, found.get(h.envelopeId) - h.amountCents);
     return found;
   };
-  try { verifyTabs(after); } catch (error) { console.error(error); return false; }
+  try { verifyTabs(after); verifyDebts(after); } catch (error) { console.error(error); return false; }
   const old = gaps(before);
   return [...gaps(after)].every(([id, gap]) => gap === 0 || gap === old.get(id));
 }
@@ -461,6 +468,7 @@ export const hasFeature = (state, name) => (name === 'cushion'
 
 export function setFeature(state, name, on, today) {
   if (name === 'lending' && !on) refuseIfOwed(state, today);
+  if (name === 'owing' && !on) refuseIfIOwe(state);
   if (['lending', 'interest'].includes(name) && !on) refuseIfInterest(state, today);
   if (name !== 'cushion') {
     const { features } = state.settings;
@@ -676,11 +684,12 @@ export function unarchiveEnvelope(state, id) {
   env.archived = false;
 }
 
-/** Clears balances, history and tabs. Envelopes, rules and categories stay as they are set up. */
+/** Clears balances, history, tabs and debts. Envelopes, rules and categories stay as they are set up. */
 export function resetToEmpty(state, today) {
   state.history = [];
   state.people = [];
   state.tabEntries = [];
+  state.debts = [];
   state.envelopes.forEach((e) => { e.balanceCents = 0; });
   state.scheduledPayouts.forEach((p) => startAfterToday(p, today));
   state.isSample = false;
@@ -711,7 +720,7 @@ export function backedUp(state, today) {
 /** Why a backup is due: 'never', 'changed' (the passcode) or 'old'. Null when there is nothing to remind about. */
 export function backupDue(state, today) {
   const { backupEvery, lastBackupAt, passcodeChanged } = state.settings;
-  if (!backupEvery || state.isSample || !state.history.length) return null;
+  if (!backupEvery || state.isSample || !(state.history.length || state.debts.length)) return null;
   if (!lastBackupAt) return 'never';
   if (passcodeChanged) return 'changed';
   return today > addDays(lastBackupAt, backupEvery) ? 'old' : null;
@@ -731,7 +740,7 @@ export function openSaved(text) {
     if (saved.schemaVersion > SCHEMA_VERSION) throw new BudgetError('Your data was saved by a newer version of the app. Close the app fully and open it again to get the newest version.');
     const next = upgrade(structuredClone(saved));
     checkState(next);
-    const facts = (s) => JSON.stringify([s.history, s.categories, s.scheduledPayouts, s.isSample, s.settings.spendingEnvelopeId, s.people ?? [], s.tabEntries ?? [],
+    const facts = (s) => JSON.stringify([s.history, s.categories, s.scheduledPayouts, s.isSample, s.settings.spendingEnvelopeId, s.people ?? [], s.tabEntries ?? [], s.debts ?? [],
       s.envelopes.map(({ cushion, ...rest }) => rest)]);
     if (facts(next) !== facts(saved)) throw new Error('the update changed the budget');
     return next;
@@ -763,6 +772,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 6) s = from6to7(s);
   if (s?.schemaVersion === 7) s = from7to8(s);
   if (s?.schemaVersion === 8) s = from8to9(s);
+  if (s?.schemaVersion === 9) s = from9to10(s);
   return s;
 }
 
@@ -832,6 +842,12 @@ function from8to9(s) {
   return { ...s, schemaVersion: 9, settings: { ...s.settings, features: { ...s.settings.features, interest: false } } };
 }
 
+/** Version 10 added "I owe": one empty list, and a switch that is off. Nothing else changes. */
+function from9to10(s) {
+  if ('debts' in s || 'owing' in s.settings.features) throw new Error('version 9 data can’t have debts'); // never overwrite something unexpected
+  return { ...s, schemaVersion: 10, debts: [], settings: { ...s.settings, features: { ...s.settings.features, owing: false } } };
+}
+
 export function checkState(s) {
   const ok = (test, what) => { if (!test) throw new Error(what); };
   const str = (v) => typeof v === 'string';
@@ -879,6 +895,7 @@ export function checkState(s) {
   ok(s.settings && (s.settings.spendingEnvelopeId === null || envIds.has(s.settings.spendingEnvelopeId)), 'settings');
   ok(['payday', 'payouts', 'weekly'].every((f) => typeof s.settings.features?.[f] === 'boolean'), 'features');
   verifyTabs(s);
+  verifyDebts(s);
   const { reset } = s.settings;
   ok(typeof s.settings.features.reset === 'boolean' && ['all', 'fixed'].includes(reset?.mode)
     && isCents(reset.amountCents) && reset.amountCents >= 0 && isDate(reset.handledWeek)

@@ -2,6 +2,7 @@
 
 import { WEEKDAYS, addDays, weekday } from './dates.js';
 import { getEnvelope, sortedHistory } from './engine.js';
+import { debtOf } from './debts.js';
 import { getPerson, tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 
@@ -46,7 +47,8 @@ export function matcher(state, text, today) {
   const { dates, words } = readQuery(text);
   if (!dates.length && !words.length) return () => true;
   const names = new Map([...state.envelopes, ...state.categories].map((x) => [x.id, plain(x.name)]));
-  const people = new Map(state.tabEntries.map((x) => [x.id, plain(getPerson(state, x.personId).name)]));
+  const people = new Map([...state.tabEntries.map((x) => [x.id, plain(getPerson(state, x.personId).name)]),
+    ...state.debts.flatMap((d) => [d, ...d.entries].map((x) => [x.id, plain(d.name)]))]);
   return (entry) => {
     const own = [plain(entry.note), names.get(entry.envelopeId), names.get(entry.categoryId) ?? '', people.get(entry.groupId) ?? ''];
     const [, month, day] = entry.date.split('-').map(Number);
@@ -68,9 +70,11 @@ export function findEntries(state, { search = '', envelopeId = '', from = '', to
     && (!from || h.date >= from) && (!to || h.date <= to) && matches(h));
 }
 
-/** What a row says it is. Loans, repayments and gifts also name the person. */
+/** What a row says it is. Loans, repayments, gifts and debts also name the person. */
 export function entryLabel(state, entry) {
   const onTab = tabEntryOf(state, entry);
+  const owed = debtOf(state, entry);
+  if (owed) return (owed.x ? t.debts.paidTo : t.debts.borrowedFrom)(owed.debt.name);
   return onTab ? { lend: t.lentTo, repaid: t.repaidBy, interest: t.interestFrom, gift: t.giftTo }[entry.type](getPerson(state, onTab.personId).name) : TYPE[entry.type];
 }
 

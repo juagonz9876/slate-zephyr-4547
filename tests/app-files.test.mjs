@@ -81,7 +81,7 @@ const everything = (s) => [V.tabBar(s, 'home'), V.home(s, day), V.spending(s, { 
   ...s.envelopes.flatMap((e) => [V.envelope(s, e.id, day, 9), V.envelopeSheet(s, e, [], [])])].join('');
 
 test('screens show nothing about features that are off', () => {
-  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed)\b/i, statements: /statement/i, interest: /interest/i };
+  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed)\b/i, statements: /statement/i, interest: /interest/i, owing: /I owe/ };
   for (const keys of [['savings'], ['savings', 'spending'], ['food', 'business', 'bills']]) {
     const envelopes = keys.map((key) => ({ key }));
     for (const [feature, word] of Object.entries(words)) {
@@ -90,10 +90,10 @@ test('screens show nothing about features that are off', () => {
         assert.doesNotMatch(everything(newBudget(day, { envelopes, features: others })), word);
         continue;
       }
-      if (feature === 'lending') { // it is turned on in Settings, never during setup
+      if (['lending', 'owing'].includes(feature)) { // it is turned on in Settings, never during setup
         const s = newBudget(day, { envelopes, features: others });
         assert.doesNotMatch(everything(s), word);
-        B.setFeature(s, 'lending', true, day);
+        B.setFeature(s, feature, true, day);
         assert.match(everything(s), word);
         continue;
       }

@@ -78,11 +78,12 @@ export function newBudget(today, {
     history: [],
     people: [],
     tabEntries: [],
+    debts: [],
     settings: {
       spendingEnvelopeId: ids.spending ?? null,
       weekStartsOn,
       paySchedule,
-      features: { payday: on('payday'), payouts: on('payouts'), weekly: on('weekly'), reset: on('weekly') && on('reset'), lending: false, statements: false, interest: false },
+      features: { payday: on('payday'), payouts: on('payouts'), weekly: on('weekly'), reset: on('weekly') && on('reset'), lending: false, statements: false, interest: false, owing: false },
       reset: {
         mode: reset.mode ?? 'all', amountCents: reset.amountCents ?? 0,
         to: reset.to === 'leave' ? 'leave' : (reset.to !== 'spending' && ids[reset.to]) || 'ask', handledWeek: null,

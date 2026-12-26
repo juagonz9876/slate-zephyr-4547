@@ -734,6 +734,8 @@ test('upgrade: data saved by version 1 keeps every cent and setting', () => {
   for (const list of ['people', 'tabEntries']) delete now[list]; // added in version 7
   delete now.settings.features.statements; // added in version 8
   delete now.settings.features.interest; // added in version 9
+  delete now.debts; // added in version 10, with its switch
+  delete now.settings.features.owing;
   const old = structuredClone(now);
   old.schemaVersion = 1;
   old.settings = { spendingEnvelopeId: 'env-spending', weekStartsOn: 2, paydayWeekday: 2, lastBackupAt: null };
@@ -761,6 +763,8 @@ test('upgrade: version 3 keeps balances, and leftovers keep going to the cushion
   for (const list of ['people', 'tabEntries']) delete now[list]; // added in version 7
   delete now.settings.features.statements; // added in version 8
   delete now.settings.features.interest; // added in version 9
+  delete now.debts; // added in version 10, with its switch
+  delete now.settings.features.owing;
   const three = (change = () => {}) => {
     const old = structuredClone(now);
     old.schemaVersion = 3;
