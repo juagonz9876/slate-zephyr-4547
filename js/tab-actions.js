@@ -2,6 +2,7 @@
 
 import { getEnvelope, voidEntry } from './engine.js';
 import { h } from './html.js';
+import { interestScreen, ratePreview, rateSheet, whatIfResult, whatIfScreen } from './interest-views.js';
 import { formatMoney } from './money.js';
 import { canvasPainter, makePdf } from './pdf.js';
 import { buildStatement, showAtFirst, statementText } from './statement.js';
@@ -15,17 +16,22 @@ function readCover(data, amountFrom, { blankIsAll = false } = {}) {
   const which = data.get('which');
   const input = { which, date: data.get('date'), note: data.get('note') };
   if (which === 'split') {
-    input.split = Object.fromEntries([...data].filter(([k, v]) => k.startsWith('part-') && v.trim()).map(([k]) => [k.slice(5), amountFrom(data, k)]));
+    const typed = (start) => Object.fromEntries([...data].filter(([k, v]) => k.startsWith(start) && v.trim()).map(([k]) => [k.slice(start.length), amountFrom(data, k)]));
+    input.split = typed('part-');
+    input.splitInterest = typed('interest-');
   }
   if (which === 'split' || (blankIsAll && !data.get('amount').trim())) input.amountCents = null;
   else input.amountCents = amountFrom(data);
   return data.has('toId') ? { ...input, toId: data.get('toId'), fallbackId: data.get('fallbackId') } : input;
 }
 
+const readRateForm = (data) => ({ kind: data.get('kind'), percent: data.get('percent'), per: data.get('per'), from: data.get('from') });
+
 export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut, toast, exportFile, shareText }) {
   let form = null; // the payment form that is open: whose it is, and the payment being changed
   let showing = showAtFirst(); // what is ticked on the statement screen. It is never saved.
   let termsOf = null; // whose agreed terms are open
+  let rateOf = null; // the interest rate that is open: [person, rate]
   const remove = (x) => (s) => T.voidTabEntry(s, x.id);
   const takeBack = (id) => () => (s) => T.undoTabEntry(s, id);
 
@@ -58,12 +64,12 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
 
   async function savePayment(personId, data) {
     const input = { ...readCover(data, amountFrom), personId, today: today() };
-    const { parts, extraCents } = T.planPayment(budget(), personId, input);
+    const { parts, interest, extraCents } = T.planPayment(budget(), personId, input);
     if (!extraCents) { await save((s) => T.addPayment(s, input), t.saved.payment, remove); return; }
-    const extraToId = parts[0]?.envelopeId;
+    const extraToId = (parts[0] ?? interest[0])?.envelopeId;
     const change = (s) => T.addPaymentWithExtra(s, { ...input, extraToId });
     tryOut(change);
-    const yes = await ask(t.extraTitle(T.getPerson(budget(), personId).name, formatMoney(T.owedBy(budget(), personId))),
+    const yes = await ask(t.extraTitle(T.getPerson(budget(), personId).name, formatMoney(input.amountCents - extraCents)),
       t.extraAsk(formatMoney(extraCents), getEnvelope(budget(), extraToId).name), t.extraYes);
     if (yes) await finish(change, t.saved.payment, ({ payment, extra }) => (s) => { voidEntry(s, extra.id); T.voidTabEntry(s, payment.id); });
   }
@@ -128,6 +134,26 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
       const id = termsOf;
       return finish((s) => T.undoTerms(s, id), t.isBack, () => (s) => T.voidTerms(s, id));
     },
+    rate({ id, rate: rateId }) {
+      const rate = rateId ? T.getRate(budget(), id, rateId) : null;
+      rateOf = [id, rateId];
+      openForm(rate?.voided ? t.interest.deletedTitle : rate ? t.interest.editTitle : t.interest.newTitle, rateSheet(rate, today()), async (data) => {
+        if (rate?.voided) return;
+        const input = readRateForm(data);
+        if (rate) await finish((s) => T.editRate(s, id, rateId, input), t.interest.saved, () => (s) => T.undoRate(s, id, rateId));
+        else await finish((s) => T.addRate(s, id, input), t.interest.saved, (added) => (s) => T.voidRate(s, id, added.id));
+      });
+    },
+    async 'rate-delete'() {
+      const [id, rateId] = rateOf;
+      const change = (s) => T.voidRate(s, id, rateId);
+      tryOut(change);
+      if (await ask(t.deleteTitle, t.interest.deleteStays, t.deleteYes, true)) await finish(change, t.removed, () => (s) => T.undoRate(s, id, rateId));
+    },
+    'rate-back'() {
+      const [id, rateId] = rateOf;
+      return finish((s) => T.undoRate(s, id, rateId), t.isBack, () => (s) => T.voidRate(s, id, rateId));
+    },
     // Nothing may wait before the share menu opens, because iPhones only allow it right after a tap.
     async 'statement-pdf'({ id }) {
       const bytes = makePdf(buildStatement(budget(), id, showing, today()), canvasPainter());
@@ -142,6 +168,15 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
   return {
     actions,
     preview,
+    interest: (id) => interestScreen(budget(), id, today()),
+    whatIf: (id) => whatIfScreen(budget(), id, today()),
+    /** Works out a rate again while it is typed: on the form for one, or in "What could I have earned?". Nothing is saved. */
+    rateTyped(form) {
+      const input = readRateForm(new FormData(form));
+      const result = document.querySelector('#what-if-result');
+      if (form.dataset.form === 'what-if') result.innerHTML = whatIfResult(budget(), form.dataset.person, input, today());
+      else form.querySelector('#rate-preview').innerHTML = h`${ratePreview({ ...input, from: today() })}`;
+    },
     statement: (id) => statement(budget(), id, showing, today()),
     /** Ticks or unticks a part of the statement on screen. */
     show(key, on, id) {

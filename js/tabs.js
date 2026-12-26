@@ -1,11 +1,14 @@
 // The rules for tabs: who owes money, lending, payments, write-offs and gifts. No screen or storage code.
 //
-// state.people      [{ id, name, terms? }]
+// state.people      [{ id, name, terms?, interest? }]
 //   terms           { text, date, dueDate }, what was agreed. A note for statements only: no amount depends on it. dueDate can be null.
+//   interest        [{ id, from, kind, milli, per }], the rates for this tab. js/interest.js explains them. No list means no interest.
 // state.tabEntries  one record per charge, payment, writeoff or gift. Amounts are always above zero.
 //   charge, gift    envelopeId is where the money came from. A charge can have null: "just record it".
 //   payment         parts: [{ chargeId, cents, envelopeId }], which charge it covers and where the money went
 //   writeoff        parts: [{ chargeId, cents }], and reason: 'forgiven' or 'gift'
+//   interest        on payments and write-offs that cover interest: a list like parts, for each charge's interest.
+//                   amountCents is parts and interest together. Interest nobody has paid is never saved: it is worked out from the dates.
 //
 // The tab entry is the original. Its envelope side is in state.history with groupId = the tab entry's id, and only
 // syncHistory() writes it, so both sides always change together. Nothing about what is owed is stored: it is added up here.
@@ -14,6 +17,9 @@
 
 import { BudgetError, addEntry, change, deposit, getEnvelope, newId } from './engine.js';
 import { isDate, showDate } from './dates.js';
+import {
+  KINDS, PERIODS, RATE_CAP, earn, inOrder, interestDue, monthByMonth, overpaid, parseRate, withinCap, yearlyPercent,
+} from './interest.js';
 import { MAX_CENTS, formatMoney } from './money.js';
 import { t } from './text.js';
 
@@ -23,60 +29,96 @@ const say = t.errors;
 export const NEAR_LIMIT = 8_000_00;
 export const LIMIT = 10_000_00;
 export const REASONS = ['forgiven', 'gift'];
-/** The kind of history entry each kind of tab entry makes. Write-offs never touch an envelope. */
-const HISTORY_TYPE = { charge: 'lend', payment: 'repaid', gift: 'gift' };
+/** The kinds of history entries that belong to tabs, with the kind of tab entry behind each. Write-offs never touch an envelope. */
+const LINKED = { lend: 'charge', repaid: 'payment', interest: 'payment', gift: 'gift' };
 
 // ---------- Looking things up ----------
 
 export const getPerson = (state, id) => state.people.find((p) => p.id === id) ?? fail(say.noPerson);
 export const getTabEntry = (state, id) => state.tabEntries.find((x) => x.id === id) ?? fail(say.noEntry);
 /** The tab entry behind a history entry, or undefined for ordinary ones. */
-export const tabEntryOf = (state, entry) => (Object.values(HISTORY_TYPE).includes(entry.type)
+export const tabEntryOf = (state, entry) => (Object.hasOwn(LINKED, entry.type)
   ? state.tabEntries.find((x) => x.id === entry.groupId) : undefined);
 
-/** Every charge that isn't deleted, oldest first, with what was paid, written off and is still open. */
-export function openCharges(state, { personId = null, ignoreId = null } = {}) {
+/** What a payment or write-off covers: charges, and the interest on them. */
+const allParts = (x) => [...(x.parts ?? []), ...(x.interest ?? [])];
+
+/** The rates that count on someone's tab, in the order they start. */
+export const ratesOf = (person) => inOrder((person.interest ?? []).filter((r) => !r.voided));
+/** The rate that counts on a date, or null. */
+export const rateOn = (person, date) => ratesOf(person).findLast((r) => r.from <= date) ?? null;
+
+/** Each charge with what was paid or written off for it, as js/interest.js wants it, by charge id. */
+function loansOf(entries, ignoreId = null) {
+  const loans = new Map(entries.filter((x) => x.kind === 'charge' && !x.voided).map((x) => [x.id, { cents: x.amountCents, date: x.date, covers: [] }]));
+  for (const x of entries) {
+    if (x.voided || x.id === ignoreId || !x.parts) continue;
+    for (const p of x.parts) loans.get(p.chargeId)?.covers.push({ date: x.date, cents: p.cents, interest: 0 });
+    for (const p of x.interest ?? []) loans.get(p.chargeId)?.covers.push({ date: x.date, cents: 0, interest: p.cents });
+  }
+  return loans;
+}
+
+/**
+ * Every charge that isn't deleted, oldest first, with what was paid, written off and is still open.
+ * `open` is only what was lent. With `asOf`, a date, `interest` is what is owed on top of it that day. Without it, interest is left out.
+ */
+export function openCharges(state, { personId = null, ignoreId = null, asOf = null } = {}) {
   const sums = new Map();
   for (const x of state.tabEntries) {
     if (x.voided || x.id === ignoreId || !x.parts) continue;
-    for (const { chargeId, cents } of x.parts) {
-      const sum = sums.get(chargeId) ?? { payment: 0, writeoff: 0 };
-      sum[x.kind] += cents;
-      sums.set(chargeId, sum);
-    }
+    const sumOf = (id) => sums.get(id) ?? sums.set(id, { payment: 0, writeoff: 0, interestpayment: 0, interestwriteoff: 0 }).get(id);
+    for (const { chargeId, cents } of x.parts) sumOf(chargeId)[x.kind] += cents;
+    for (const { chargeId, cents } of x.interest ?? []) sumOf(chargeId)[`interest${x.kind}`] += cents;
   }
+  const rates = new Map(asOf && isDate(asOf) ? state.people.map((p) => [p.id, ratesOf(p)]) : []);
+  const loans = [...rates.values()].some((list) => list.length) ? loansOf(state.tabEntries, ignoreId) : null;
   return state.tabEntries
     .filter((x) => x.kind === 'charge' && !x.voided && (!personId || x.personId === personId))
     .map((charge) => {
-      const { payment: paid, writeoff: written } = sums.get(charge.id) ?? { payment: 0, writeoff: 0 };
-      return { charge, paid, written, open: charge.amountCents - paid - written };
+      const { payment: paid = 0, writeoff: written = 0, interestpayment: interestPaid = 0, interestwriteoff: interestWritten = 0 } = sums.get(charge.id) ?? {};
+      const interest = loans ? interestDue(loans.get(charge.id), rates.get(charge.personId) ?? [], asOf) : 0;
+      return { charge, paid, written, open: charge.amountCents - paid - written, interest, interestPaid, interestWritten };
     })
     .sort((a, b) => (a.charge.date < b.charge.date ? -1 : a.charge.date > b.charge.date ? 1 : 0)); // same day: in the order added
 }
 
 const add = (list, key) => list.reduce((sum, x) => sum + x[key], 0);
 
+/** What someone owes of the money lent, without interest. */
 export const owedBy = (state, personId) => add(openCharges(state, { personId }), 'open');
+/** What is owed on a date, by one person or by everyone: { lent, interest, all }. */
+export function owedOn(state, asOf, personId = null) {
+  const charges = openCharges(state, { personId, asOf });
+  const [lent, interest] = [add(charges, 'open'), add(charges, 'interest')];
+  return { lent, interest, all: lent + interest };
+}
 export const totalOwed = (state) => add(openCharges(state), 'open');
 export const lentOut = (state, envelopeId) => add(openCharges(state).filter((c) => c.charge.envelopeId === envelopeId), 'open');
 
-export const statusOf = ({ paid, written, open }) => (open === 0 ? (written ? 'written' : 'paid') : paid ? 'partly' : 'open');
+export const statusOf = ({ paid, written, open, interest = 0 }) => (open ? (paid ? 'partly' : 'open') : interest ? 'interest' : written ? 'written' : 'paid');
 
-/** Everyone who owes something, with how much. Can look at one envelope's loans only. */
-export function whoOwes(state, envelopeId = null) {
+/** Everyone who owes something, with how much. Can look at one envelope's loans only. With `asOf`, interest counts too. */
+export function whoOwes(state, envelopeId = null, asOf = null) {
   const sums = new Map();
-  for (const { charge, open } of openCharges(state)) {
-    if (open && (!envelopeId || charge.envelopeId === envelopeId)) sums.set(charge.personId, (sums.get(charge.personId) ?? 0) + open);
+  for (const { charge, open, interest } of openCharges(state, { asOf })) {
+    if (open + interest && (!envelopeId || charge.envelopeId === envelopeId)) sums.set(charge.personId, (sums.get(charge.personId) ?? 0) + open + interest);
   }
   return [...sums].map(([id, cents]) => ({ person: getPerson(state, id), cents })).sort((a, b) => b.cents - a.cents);
 }
 
-/** What the person owed right after each entry, by entry id. On one day, charges count before payments. */
+/** What the person owed right after each entry, with interest up to that day, by entry id. On one day, charges count before payments. */
 export function runningBalances(state, personId) {
   const list = state.tabEntries.map((x, i) => ({ x, i })).filter(({ x }) => x.personId === personId && !x.voided && x.kind !== 'gift')
     .sort((a, b) => (a.x.date !== b.x.date ? (a.x.date < b.x.date ? -1 : 1) : (b.x.kind === 'charge') - (a.x.kind === 'charge') || a.i - b.i));
+  const rates = ratesOf(getPerson(state, personId));
+  const days = [...new Set(list.map(({ x }) => x.date))];
+  const earned = new Map(days.map((day) => [day, 0]));
+  if (rates.length) {
+    for (const loan of loansOf(list.map(({ x }) => x)).values()) earn(loan, rates, days).forEach((e, i) => earned.set(days[i], earned.get(days[i]) + e.earned));
+  }
   let sum = 0;
-  return new Map(list.map(({ x }) => [x.id, sum += x.kind === 'charge' ? x.amountCents : -x.amountCents]));
+  return new Map(list.map(({ x }) => [x.id, (sum += x.kind === 'charge' ? x.amountCents : -x.amountCents) + earned.get(x.date)]));
 }
 
 /** 0 for fine, 1 for close to $10,000, 2 for more than $10,000. */
@@ -92,19 +134,31 @@ export function refuseIfLent(state, envelope) {
 }
 
 /** Tabs can't be switched off while they hold open loans, so no money disappears from view. */
-export function refuseIfOwed(state) {
-  const list = whoOwes(state);
+export function refuseIfOwed(state, today) {
+  const list = whoOwes(state, null, today);
   if (list.length) fail(t.cantTurnOff(sentence(list)), linksTo(list));
+}
+
+/** Interest can't be switched off while a rate still counts or interest is owed, for the same reason. */
+export function refuseIfInterest(state, today) {
+  const list = state.people.filter((p) => ratesOf(p).some((r, i, all) => r.kind !== 'none' && (!all[i + 1] || all[i + 1].from > today))
+    || owedOn(state, today, p.id).interest);
+  if (list.length) fail(t.interest.cantTurnOff(list.map((p) => p.name).join(t.and)), list.map((p) => ({ to: `interest/${p.id}`, label: t.interest.openFor(p.name) })));
 }
 
 // ---------- Changing tabs ----------
 
-/** What each envelope should have received (or given, below zero) because of this entry. */
+/** What each envelope should have received (or given, below zero) because of this entry. Interest stays apart from money paid back. */
 function envelopeSide(x) {
-  const sides = new Map();
-  if (x.voided) return sides;
-  if (x.kind === 'payment') for (const p of x.parts) sides.set(p.envelopeId, (sides.get(p.envelopeId) ?? 0) + p.cents);
-  else if (x.kind !== 'writeoff' && x.envelopeId) sides.set(x.envelopeId, -x.amountCents);
+  if (x.voided || x.kind === 'writeoff') return [];
+  if (x.kind !== 'payment') return x.envelopeId ? [{ type: x.kind === 'charge' ? 'lend' : 'gift', envelopeId: x.envelopeId, cents: -x.amountCents }] : [];
+  const sides = [];
+  for (const [type, parts] of [['repaid', x.parts], ['interest', x.interest ?? []]]) {
+    for (const { envelopeId, cents } of parts) {
+      const same = sides.find((side) => side.type === type && side.envelopeId === envelopeId);
+      if (same) same.cents += cents; else sides.push({ type, envelopeId, cents });
+    }
+  }
   return sides;
 }
 
@@ -115,22 +169,23 @@ const linkedTo = (state, x) => state.history.filter((h) => h.groupId === x.id);
 function syncHistory(state, x, at) {
   const wanted = envelopeSide(x);
   const spare = [];
-  const set = (h, envelopeId) => {
-    change(state, h, { amountCents: wanted.get(envelopeId), date: x.date, note: x.note, envelopeId, voided: undefined }, at);
+  const set = (h, side) => {
+    change(state, h, { amountCents: side.cents, date: x.date, note: x.note, envelopeId: side.envelopeId, voided: undefined }, at);
     delete h.voided;
-    wanted.delete(envelopeId);
+    wanted.splice(wanted.indexOf(side), 1);
   };
   for (const h of linkedTo(state, x)) {
-    if (wanted.has(h.envelopeId)) set(h, h.envelopeId); else spare.push(h);
+    const side = wanted.find((w) => w.type === h.type && w.envelopeId === h.envelopeId);
+    if (side) set(h, side); else spare.push(h);
   }
   spare.sort((a, b) => !!a.voided - !!b.voided); // a live entry moves to its new envelope before a deleted one is reused
   for (const h of spare) {
-    const [next] = wanted.keys();
+    const next = wanted.find((w) => w.type === h.type);
     if (next) set(h, next);
     else if (!h.voided) change(state, h, { amountCents: 0, voided: true }, at);
   }
-  for (const [envelopeId, amountCents] of wanted) {
-    addEntry(state, { envelopeId, amountCents, date: x.date, type: HISTORY_TYPE[x.kind], note: x.note, source: 'tab', groupId: x.id });
+  for (const { type, envelopeId, cents } of wanted) {
+    addEntry(state, { envelopeId, amountCents: cents, date: x.date, type, note: x.note, source: 'tab', groupId: x.id });
   }
 }
 
@@ -147,7 +202,7 @@ function checkTabs(state, x) {
     if (open > 0 && !state.settings.features.lending) fail(say.off);
   }
   for (const cover of state.tabEntries.filter((c) => c.parts && !c.voided)) {
-    for (const { chargeId } of cover.parts) {
+    for (const { chargeId } of allParts(cover)) {
       const charge = getTabEntry(state, chargeId);
       if (charge.voided) {
         if (x.id === charge.id) refuseCovered(state, charge);
@@ -156,10 +211,31 @@ function checkTabs(state, x) {
       if (cover.date < charge.date) fail(x.id === charge.id ? say.beforeCharge(charge.note) : say.later);
     }
   }
+  checkInterest(state);
+}
+
+/** Interest can only be covered once it was earned. Changing a rate, a date or an earlier payment can break that, and is refused. */
+function checkInterest(state) {
+  const loans = loansOf(state.tabEntries);
+  for (const person of state.people) {
+    const rates = ratesOf(person);
+    for (const charge of state.tabEntries.filter((c) => c.personId === person.id && loans.has(c.id))) {
+      const loan = loans.get(charge.id);
+      const over = overpaid(loan, rates);
+      if (over) fail(t.interest.errors.covered(charge.note, formatMoney(over.covered), showDate(over.date), formatMoney(over.earned)));
+      if (!state.settings.features.lending && leftUnpaid(loan, rates)) fail(say.off);
+    }
+  }
+}
+
+/** With nothing left of the loan itself, interest stops, so this doesn't depend on today. */
+function leftUnpaid(loan, rates) {
+  const last = loan.covers.map((c) => c.date).sort().at(-1);
+  return !!last && interestDue(loan, rates, last) > 0;
 }
 
 function refuseCovered(state, charge) {
-  const cover = state.tabEntries.findLast((c) => !c.voided && c.parts?.some((p) => p.chargeId === charge.id));
+  const cover = state.tabEntries.findLast((c) => !c.voided && allParts(c).some((p) => p.chargeId === charge.id));
   fail(say.covered(charge.note, formatMoney(cover.amountCents), showDate(cover.date)));
 }
 
@@ -178,7 +254,7 @@ function addTabEntry(state, fields) {
   return x;
 }
 
-const CHANGEABLE = ['amountCents', 'date', 'note', 'envelopeId', 'parts', 'reason', 'voided'];
+const CHANGEABLE = ['amountCents', 'date', 'note', 'envelopeId', 'parts', 'interest', 'reason', 'voided'];
 const snapshot = (x) => structuredClone(Object.fromEntries(CHANGEABLE.filter((k) => x[k] !== undefined).map((k) => [k, x[k]])));
 
 /** Changes one tab entry and its envelope side, and keeps what it said before in `edits`. */
@@ -190,6 +266,7 @@ function changeTabEntry(state, x, next) {
   x.edits = [...(x.edits ?? []), { at, ...before }];
   Object.assign(x, structuredClone(after), { edited: true });
   if (!x.voided) delete x.voided;
+  if (!x.interest) delete x.interest;
   syncHistory(state, x, at);
   checkTabs(state, x);
   return x;
@@ -202,7 +279,7 @@ export const voidTabEntry = (state, id) => changeTabEntry(state, getTabEntry(sta
 export function undoTabEntry(state, id) {
   const x = getTabEntry(state, id);
   const { at, ...was } = x.edits?.at(-1) ?? fail(say.noEarlier);
-  return changeTabEntry(state, x, { voided: undefined, ...was });
+  return changeTabEntry(state, x, { voided: undefined, interest: undefined, ...was });
 }
 
 // ---------- People ----------
@@ -278,6 +355,87 @@ export function undoTerms(state, personId) {
   return changeTerms(state, terms, { voided: undefined, ...was });
 }
 
+// ---------- Interest rates ----------
+// A list per person. Like entries, each rate keeps its earlier versions in `edits`, and a deleted one can be brought back.
+
+const RATE = ['from', 'kind', 'milli', 'per', 'voided'];
+const saysRate = t.interest.errors;
+
+const goodRate = (r) => isDate(r?.from) && KINDS.includes(r.kind) && [undefined, true].includes(r.voided)
+  && (r.kind === 'none' ? r.milli === null && r.per === null : Number.isSafeInteger(r.milli) && r.milli > 0 && r.milli <= 9_999_999 && PERIODS.includes(r.per));
+
+/** Turns what was typed into a rate, or says what is wrong with it. Both the real rates and "What could I have earned?" go through here. */
+export function readRate({ kind, percent, per, from }) {
+  if (!isDate(from)) fail(say.date);
+  if (kind === 'none') return { from, kind, milli: null, per: null };
+  const rate = { from, kind, milli: parseRate(percent), per };
+  if (!goodRate(rate)) fail(saysRate.rate);
+  refuseAboveCap(rate);
+  return rate;
+}
+
+/** Every rate that is typed, edited, brought back or restored from a backup is checked here. */
+function refuseAboveCap(rate) {
+  if (!withinCap(rate)) fail(saysRate.cap(t.interest.rate(rate), yearlyPercent(rate), RATE_CAP / 1000));
+}
+
+export function getRate(state, personId, id) {
+  return getPerson(state, personId).interest?.find((r) => r.id === id) ?? fail(say.noEntry);
+}
+
+function checkRates(state, person) {
+  if (!state.settings.features.interest) fail(saysRate.off);
+  const rates = ratesOf(person);
+  rates.forEach(refuseAboveCap);
+  const twice = rates.find((r, i) => r.from === rates[i + 1]?.from);
+  if (twice) fail(saysRate.sameDay(showDate(twice.from)));
+  checkInterest(state);
+}
+
+/** A rate counts from its date until the next one starts, so earlier interest stays the same. */
+export function addRate(state, personId, input) {
+  const person = getPerson(state, personId);
+  const rate = { id: newId('rate'), ...readRate(input), edited: false, createdAt: new Date().toISOString() };
+  person.interest = [...(person.interest ?? []), rate];
+  checkRates(state, person);
+  return rate;
+}
+
+function changeRate(state, personId, rate, next) {
+  const before = Object.fromEntries(RATE.filter((k) => rate[k] !== undefined).map((k) => [k, rate[k]]));
+  const after = { ...before, ...next };
+  if (RATE.every((k) => before[k] === after[k])) return rate;
+  rate.edits = [...(rate.edits ?? []), { at: new Date().toISOString(), ...before }];
+  Object.assign(rate, after, { edited: true });
+  if (!rate.voided) delete rate.voided;
+  checkRates(state, getPerson(state, personId));
+  return rate;
+}
+
+export function editRate(state, personId, id, input) {
+  const rate = getRate(state, personId, id);
+  if (rate.voided) fail(say.editDeleted);
+  return changeRate(state, personId, rate, readRate(input));
+}
+
+export const voidRate = (state, personId, id) => changeRate(state, personId, getRate(state, personId, id), { voided: true });
+
+/** Takes back the last change: a deleted rate comes back, an edited one returns to what it said before. */
+export function undoRate(state, personId, id) {
+  const rate = getRate(state, personId, id);
+  const { at, ...was } = rate.edits?.at(-1) ?? fail(say.noEarlier);
+  return changeRate(state, personId, rate, { voided: undefined, ...was });
+}
+
+/** What a tab would have earned at a made-up rate, month by month. It only reads, and nothing here is owed. */
+export function whatIf(state, personId, input, today) {
+  const rate = readRate(input);
+  if (rate.kind === 'none') fail(saysRate.rate);
+  if (rate.from > today) fail(say.future);
+  const loans = loansOf(state.tabEntries.filter((x) => x.personId === getPerson(state, personId).id));
+  return { rate, ...monthByMonth([...loans.values()], rate, today) };
+}
+
 // ---------- Loans and gifts ----------
 
 function checkSource(state, { kind, envelopeId, note }) {
@@ -320,43 +478,46 @@ function editable(state, id) {
 // ---------- Payments and write-offs ----------
 
 /**
- * Works out which charges an amount covers, without saving anything.
- * which: 'oldest', 'split' (with split: { chargeId: cents }) or one charge's id
+ * Works out which charges an amount covers, and how much of it is interest up to that date, without saving anything.
+ * which: 'oldest' (interest first, then the oldest charge), 'lent' (the oldest charge first, then interest), one charge's id
+ *        (its interest first), or 'split', with split: { chargeId: cents } and splitInterest: { chargeId: cents }
  * amountCents null means everything left. extraCents is what goes past everything owed.
  */
-export function planCover(state, personId, { which = 'oldest', split = {}, amountCents = null, date }, ignoreId = null) {
+export function planCover(state, personId, { which = 'oldest', split = {}, splitInterest = {}, amountCents = null, date }, ignoreId = null) {
   const person = getPerson(state, personId);
-  const all = openCharges(state, { personId, ignoreId }).filter((c) => c.open > 0);
+  const all = openCharges(state, { personId, ignoreId, asOf: date }).filter((c) => c.open > 0 || c.interest > 0);
   if (!all.length) fail(say.nothingOwed(person.name));
   const onTime = all.filter((c) => c.charge.date <= date);
   if (which === 'split') {
-    const parts = Object.entries(split).filter(([, cents]) => cents).map(([chargeId, cents]) => ({ chargeId, cents }));
-    if (!parts.length) fail(say.positive);
-    for (const { chargeId, cents } of parts) checkRoom(all.find((c) => c.charge.id === chargeId), cents, date);
-    return { parts, extraCents: 0 };
+    const read = (typed) => Object.entries(typed).filter(([, cents]) => cents).map(([chargeId, cents]) => ({ chargeId, cents }));
+    const [parts, interest] = [read(split), read(splitInterest)];
+    if (!parts.length && !interest.length) fail(say.positive);
+    const find = (id) => all.find((c) => c.charge.id === id);
+    for (const { chargeId, cents } of parts) checkRoom(find(chargeId), cents, date, 'open');
+    for (const { chargeId, cents } of interest) checkRoom(find(chargeId), cents, date, 'interest');
+    return { parts, interest, extraCents: 0 };
   }
-  if (which !== 'oldest') {
-    const one = all.find((c) => c.charge.id === which);
-    const cents = amountCents ?? one?.open ?? 0;
-    checkRoom(one, cents, date);
-    return { parts: [{ chargeId: which, cents }], extraCents: 0 };
-  }
-  let rest = amountCents ?? add(all, 'open');
-  const parts = [];
-  for (const { charge, open } of onTime) {
-    const cents = Math.min(rest, open);
-    if (cents > 0) parts.push({ chargeId: charge.id, cents });
+  const one = which === 'oldest' || which === 'lent' ? null : all.find((c) => c.charge.id === which);
+  if (which !== 'oldest' && which !== 'lent') checkRoom(one, amountCents ?? (one ? one.open + one.interest : 0), date);
+  let rest = amountCents ?? (one ? one.open + one.interest : add(all, 'open') + add(all, 'interest'));
+  const take = (key) => (one ? [one] : onTime).flatMap((c) => {
+    const cents = Math.min(rest, c[key]);
     rest -= cents;
-  }
+    return cents > 0 ? [{ chargeId: c.charge.id, cents }] : [];
+  });
+  let parts = which === 'lent' ? take('open') : null;
+  const interest = take('interest');
+  parts ??= take('open');
   if (rest > 0 && onTime.length < all.length) fail(say.later);
-  return { parts, extraCents: rest };
+  return { parts, interest, extraCents: rest };
 }
 
-function checkRoom(found, cents, date) {
+function checkRoom(found, cents, date, key = null) {
   if (!found) fail(say.noEntry);
   if (!Number.isSafeInteger(cents) || cents <= 0) fail(say.positive);
-  if (cents > found.open) fail(say.tooMuchOnCharge(found.charge.note, formatMoney(found.open)));
   if (found.charge.date > date) fail(say.later);
+  const room = key ? found[key] : found.open + found.interest;
+  if (cents > room) fail((key === 'interest' ? t.interest.errors.tooMuch : say.tooMuchOnCharge)(found.charge.note, formatMoney(room)));
 }
 
 /**
@@ -365,31 +526,34 @@ function checkRoom(found, cents, date) {
  * fallbackId is for charges that never came from an envelope.
  */
 export function planPayment(state, personId, { toId = 'source', fallbackId = null, ...input }, before = null) {
-  const { parts, extraCents } = planCover(state, personId, input, before?.id);
-  const place = (chargeId) => {
-    const kept = toId === 'keep' && before?.parts.find((p) => p.chargeId === chargeId)?.envelopeId;
-    if (kept) return kept;
-    return ['source', 'keep'].includes(toId) ? getTabEntry(state, chargeId).envelopeId ?? fallbackId : toId;
-  };
-  return { parts: parts.map((p) => ({ ...p, envelopeId: place(p.chargeId) })), extraCents };
+  const { parts, interest, extraCents } = planCover(state, personId, input, before?.id);
+  const place = (list, had) => list.map((p) => {
+    const kept = toId === 'keep' && had?.find((b) => b.chargeId === p.chargeId)?.envelopeId;
+    return { ...p, envelopeId: kept || (['source', 'keep'].includes(toId) ? getTabEntry(state, p.chargeId).envelopeId ?? fallbackId : toId) };
+  });
+  return { parts: place(parts, before?.parts), interest: place(interest, before?.interest), extraCents };
 }
 
-function checkPlaces(state, parts, before = null) {
-  const had = new Set(before?.parts.map((p) => p.envelopeId));
-  if (parts.some((p) => !isActive(state, p.envelopeId) && !had.has(p.envelopeId))) fail(say.destination);
+/** Entries without interest have no list for it, exactly as before 1.11.0. */
+const withInterest = (interest) => ({ interest: interest.length ? interest : undefined });
+const sumOf = (plan) => add(allParts(plan), 'cents');
+
+function checkPlaces(state, plan, before = null) {
+  const had = new Set(before && allParts(before).map((p) => p.envelopeId));
+  if (allParts(plan).some((p) => !isActive(state, p.envelopeId) && !had.has(p.envelopeId))) fail(say.destination);
 }
 
-const refuseExtra = (state, personId, { extraCents }, ignoreId = null) => extraCents
-  && fail(say.tooMuch(getPerson(state, personId).name, formatMoney(add(openCharges(state, { personId, ignoreId }), 'open'))));
+const refuseExtra = (state, personId, plan) => plan.extraCents
+  && fail(say.tooMuch(getPerson(state, personId).name, formatMoney(sumOf(plan))));
 
 export function addPayment(state, { personId, date, note = '', today, ...input }) {
   if (input.which !== 'split') checkBasics({ amountCents: input.amountCents, date, today });
   const plan = planPayment(state, personId, { ...input, date });
   refuseExtra(state, personId, plan);
-  checkPlaces(state, plan.parts);
-  const amountCents = add(plan.parts, 'cents');
+  checkPlaces(state, plan);
+  const amountCents = sumOf(plan);
   checkBasics({ amountCents, date, today });
-  return addTabEntry(state, { kind: 'payment', personId, amountCents, date, note, parts: plan.parts });
+  return addTabEntry(state, { kind: 'payment', personId, amountCents, date, note, parts: plan.parts, ...withInterest(plan.interest) });
 }
 
 /** Saves a payment that covers everything owed, and the rest as ordinary money in. Both are undone together. */
@@ -404,20 +568,20 @@ export function editPayment(state, id, { date, note = '', today, ...input }) {
   const x = editable(state, id);
   if (input.which !== 'split') checkBasics({ amountCents: input.amountCents, date, today });
   const plan = planPayment(state, x.personId, { ...input, date }, x);
-  refuseExtra(state, x.personId, plan, id);
-  checkPlaces(state, plan.parts, x);
-  const amountCents = add(plan.parts, 'cents');
+  refuseExtra(state, x.personId, plan);
+  checkPlaces(state, plan, x);
+  const amountCents = sumOf(plan);
   checkBasics({ amountCents, date, today });
-  return changeTabEntry(state, x, { amountCents, date, note: note.trim(), parts: plan.parts });
+  return changeTabEntry(state, x, { amountCents, date, note: note.trim(), parts: plan.parts, ...withInterest(plan.interest) });
 }
 
 function planWriteOff(state, personId, { date, today, ...input }, ignoreId = null) {
   if (input.amountCents !== null) checkBasics({ amountCents: input.amountCents, date, today });
   const plan = planCover(state, personId, { ...input, date }, ignoreId);
-  refuseExtra(state, personId, plan, ignoreId);
-  const amountCents = add(plan.parts, 'cents');
+  refuseExtra(state, personId, plan);
+  const amountCents = sumOf(plan);
   checkBasics({ amountCents, date, today });
-  return { parts: plan.parts, amountCents };
+  return { parts: plan.parts, ...withInterest(plan.interest), amountCents };
 }
 
 /** Stops counting an amount as owed. No envelope changes. amountCents null means everything left. */
@@ -434,11 +598,17 @@ export function editWriteOff(state, id, { reason = 'forgiven', note = '', date, 
 
 /** How a payment or write-off is split now, for filling in its form. */
 export function describeCover(state, x) {
-  const same = (a, b) => JSON.stringify(a.map(({ chargeId, cents }) => [chargeId, cents]).sort()) === JSON.stringify(b.map(({ chargeId, cents }) => [chargeId, cents]).sort());
-  const oldest = planCover(state, x.personId, { amountCents: x.amountCents, date: x.date }, x.id).parts;
-  const which = same(oldest, x.parts) ? 'oldest' : x.parts.length === 1 ? x.parts[0].chargeId : 'split';
-  const places = [...new Set(x.parts.map((p) => p.envelopeId))];
-  const home = x.parts.every((p) => p.envelopeId === getTabEntry(state, p.chargeId).envelopeId);
+  const shape = (list) => (list ?? []).map(({ chargeId, cents }) => [chargeId, cents]).sort();
+  const same = (which) => {
+    try {
+      const plan = planCover(state, x.personId, { which, amountCents: x.amountCents, date: x.date }, x.id);
+      return JSON.stringify([shape(plan.parts), shape(plan.interest)]) === JSON.stringify([shape(x.parts), shape(x.interest)]);
+    } catch { return false; } // that way wouldn't work any more
+  };
+  const all = allParts(x);
+  const which = ['oldest', 'lent', all[0].chargeId].find(same) ?? 'split';
+  const places = [...new Set(all.map((p) => p.envelopeId))];
+  const home = all.every((p) => p.envelopeId === getTabEntry(state, p.chargeId).envelopeId);
   return { which, toId: home ? 'source' : places.length === 1 ? places[0] : 'keep' };
 }
 
@@ -447,7 +617,8 @@ export function describeCover(state, x) {
 /**
  * Throws unless every tab adds up. It works from the raw records and not from the functions above, so a mistake there shows here.
  * The rules: both sides of every entry exist and match, every charge = paid back + written off + still open, nothing is paid
- * past what is owed, and each envelope's lent-out money = what left it as loans - what was paid back - what was written off.
+ * past what is owed, no interest is paid before it was earned, no rate is above the cap, and each envelope's lent-out money = what left it as loans - what was paid back - what was written off.
+ * Paid interest is matched to its own history entries, never to money paid back.
  */
 export function verifyTabs(state) {
   const ok = (test, what) => { if (!test) throw new Error(`tabs: ${what}`); };
@@ -456,13 +627,23 @@ export function verifyTabs(state) {
   const goodTerms = (v) => typeof v?.text === 'string' && v.text.trim() && isDate(v.date) && [undefined, true].includes(v.voided)
     && (v.dueDate === null || (isDate(v.dueDate) && v.dueDate >= v.date));
   ok(Array.isArray(state.people) && Array.isArray(state.tabEntries), 'lists');
-  ok(['lending', 'statements'].every((f) => typeof state.settings.features[f] === 'boolean'), 'switch');
+  ok(['lending', 'statements', 'interest'].every((f) => typeof state.settings.features[f] === 'boolean'), 'switch');
+  ok(state.settings.features.lending || !state.settings.features.interest, 'interest without tabs');
   const envelopes = new Map(state.envelopes.map((e) => [e.id, e]));
   const people = new Set();
   for (const p of state.people) {
     ok(isId(p.id) && !people.has(p.id) && typeof p.name === 'string' && p.name.trim(), 'person');
     people.add(p.id);
     if (p.terms !== undefined) for (const v of [p.terms, ...(p.terms?.edits ?? [])]) ok(goodTerms(v), 'agreed terms');
+    if (p.interest === undefined) continue;
+    ok(Array.isArray(p.interest) && new Set(p.interest.map((v) => v?.id)).size === p.interest.length, 'interest rates');
+    for (const v of p.interest) {
+      ok(isId(v?.id), 'interest rate');
+      for (const version of [v, ...(v.edits ?? [])]) { ok(goodRate(version), 'interest rate'); refuseAboveCap(version); }
+    }
+    const counting = ratesOf(p);
+    ok(new Set(counting.map((v) => v.from)).size === counting.length, 'two rates from the same day');
+    ok(state.settings.features.interest || (counting.at(-1)?.kind ?? 'none') === 'none', 'a rate that counts while interest is off');
   }
 
   const entries = new Map();
@@ -474,7 +655,7 @@ export function verifyTabs(state) {
   }
   const linked = new Map();
   for (const h of state.history) {
-    const kind = { lend: 'charge', repaid: 'payment', gift: 'gift' }[h.type];
+    const kind = { lend: 'charge', repaid: 'payment', interest: 'payment', gift: 'gift' }[h.type];
     if (!kind) { ok(!entries.has(h.groupId), 'a link to the wrong kind of entry'); continue; }
     ok(entries.get(h.groupId)?.kind === kind, 'history without its tab entry');
     linked.set(h.groupId, [...(linked.get(h.groupId) ?? []), h]);
@@ -488,31 +669,54 @@ export function verifyTabs(state) {
     ok(found.every((h) => (h.voided ? h.amountCents === 0 : !x.voided && h.date === x.date && h.note === x.note)), 'the two sides differ');
     const live = found.filter((h) => !h.voided);
     const byEnvelope = new Map();
-    live.forEach((h) => { ok(!byEnvelope.has(h.envelopeId), 'an envelope counted twice'); byEnvelope.set(h.envelopeId, h.amountCents); });
+    const interestIn = new Map();
+    for (const h of live) {
+      const side = h.type === 'interest' ? interestIn : byEnvelope;
+      ok(!side.has(h.envelopeId), 'an envelope counted twice');
+      side.set(h.envelopeId, h.amountCents);
+    }
     if (x.kind === 'charge' || x.kind === 'gift') {
-      ok(x.parts === undefined && (x.envelopeId === null ? x.kind === 'charge' : envelopes.has(x.envelopeId)), 'where a loan came from');
+      ok(x.parts === undefined && x.interest === undefined && (x.envelopeId === null ? x.kind === 'charge' : envelopes.has(x.envelopeId)), 'where a loan came from');
       const should = x.voided || x.envelopeId === null ? 0 : 1;
       ok(live.length === should && (!should || byEnvelope.get(x.envelopeId) === -x.amountCents), 'a loan doesn’t match its envelope');
       if (x.kind === 'charge') live.forEach((h) => bump(lent, h.envelopeId, -h.amountCents));
       continue;
     }
-    ok(Array.isArray(x.parts) && x.parts.length > 0 && new Set(x.parts.map((p) => p.chargeId)).size === x.parts.length, 'parts');
+    const lists = [x.parts, x.interest ?? []];
+    ok(lists.every((l) => Array.isArray(l) && new Set(l.map((p) => p?.chargeId)).size === l.length) && x.interest?.length !== 0 && lists.some((l) => l.length), 'parts');
     ok(x.kind === 'payment' || REASONS.includes(x.reason), 'reason');
     let sum = 0;
     const into = new Map();
-    for (const p of x.parts) {
+    const intoInterest = new Map();
+    for (const p of lists.flat()) {
+      const isInterest = lists[1].includes(p);
       const charge = entries.get(p.chargeId);
       ok(cents(p.cents) && charge?.kind === 'charge' && charge.personId === x.personId, 'a part without its charge');
       ok(x.kind === 'payment' ? envelopes.has(p.envelopeId) : p.envelopeId === undefined, 'where a payment went');
       sum += p.cents;
       if (x.voided) continue;
       ok(!charge.voided && charge.date <= x.date, 'a payment for a deleted or later charge');
+      if (isInterest) {
+        if (x.kind === 'payment') bump(intoInterest, p.envelopeId, p.cents);
+        continue;
+      }
       bump(covered, charge.id, p.cents);
       if (charge.envelopeId !== null) bump(lent, charge.envelopeId, -p.cents);
       if (x.kind === 'payment') bump(into, p.envelopeId, p.cents);
     }
     ok(sum === x.amountCents, 'the parts don’t add up');
-    ok(into.size === live.length && [...into].every(([id, n]) => byEnvelope.get(id) === n), 'a payment doesn’t match its envelopes');
+    const matches = (due, came) => due.size === came.size && [...due].every(([id, n]) => came.get(id) === n);
+    ok(matches(into, byEnvelope), 'a payment doesn’t match its envelopes');
+    ok(matches(intoInterest, interestIn), 'paid interest doesn’t match its envelopes');
+  }
+
+  const loans = loansOf(state.tabEntries);
+  for (const person of state.people) {
+    const rates = ratesOf(person);
+    for (const x of state.tabEntries.filter((c) => c.personId === person.id && loans.has(c.id))) {
+      ok(!overpaid(loans.get(x.id), rates), 'more interest paid than was earned');
+      ok(state.settings.features.lending || !leftUnpaid(loans.get(x.id), rates), 'unpaid interest while tabs are off');
+    }
   }
 
   const open = new Map();

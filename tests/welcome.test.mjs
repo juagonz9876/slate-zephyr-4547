@@ -29,7 +29,7 @@ test('welcome: the words live in one place, and every language has all of them',
     assert.ok(words.screens.length === STEPS && words.screens.every((s) => s.length === 2 && s.every(Boolean)), language);
   }
   assert.equal(welcomeText('xx'), WELCOME_TEXT.en);
-  assert.equal(welcomeText('en-US'), WELCOME_TEXT.en);
+  assert.equal(welcomeText('en-x-made-up'), WELCOME_TEXT.en);
 });
 
 test('welcome: short, with no amounts, and it names envelopes that setup really offers', () => {

@@ -1,4 +1,4 @@
-// Writes a PDF file by hand, with no library. It draws the parts of a statement (see statement.js) on US Letter pages.
+// Writes a PDF file by hand, with no library. It draws the parts of a statement (see statement.js) on 8.5 by 11 inch pages.
 //
 // Ordinary text uses Helvetica, which every PDF reader has, so its letter widths are listed here. A line with anything else in it,
 // such as an emoji or Chinese, is drawn as a small picture by `painter`, with the real text attached for reading aloud and copying.

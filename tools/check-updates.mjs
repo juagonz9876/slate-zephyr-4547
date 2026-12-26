@@ -15,7 +15,7 @@ const stampIn = (folder) => readFileSync(join(folder, 'sw.js'), 'utf8').match(/S
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1e8 });
 
 // Data that makes one update step stop with an error, by the data version it leads to. Add a line for every new step.
-const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"], [8, "s.settings.features.statements='unexpected'"]];
+const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"], [8, "s.settings.features.statements='unexpected'"], [9, "s.settings.features.interest='unexpected'"]];
 
 // Old versions are unpacked before any browser opens: this blocks the script, and a waiting browser would seem not to start.
 const temporary = mkdtempSync(join(tmpdir(), 'budget-old-'));
@@ -74,6 +74,7 @@ async function check({ version, state, backup, passcode }, old, port) {
     ok('all earlier history is untouched', same(after.state.history.slice(0, -1), before.state.history) && added.note === 'Bought after the update');
     ok('tabs are untouched, or start off and empty', same([after.state.people, after.state.tabEntries], [before.state.people ?? [], before.state.tabEntries ?? []]) && (before.state.settings.features.lending !== undefined || after.state.settings.features.lending === false));
     ok('statements are as they were, or start off', after.state.settings.features.statements === (before.state.settings.features.statements ?? false));
+    ok('interest is as it was, or starts off', after.state.settings.features.interest === (before.state.settings.features.interest ?? false));
     ok('envelopes, payouts and categories are untouched', same(after.state.envelopes.map((e) => ({ ...e, balanceCents: e.balanceCents - (e.id === added.envelopeId ? added.amountCents : 0) })), before.state.envelopes)
       && same([after.state.scheduledPayouts, after.state.categories, after.state.quickAdds], [before.state.scheduledPayouts, before.state.categories, before.state.quickAdds ?? []]));
     const lost = Object.entries(before.state.settings).filter(([k, v]) => !['reset', 'features'].includes(k) && !same(after.state.settings[k], v)).map(([k]) => k);

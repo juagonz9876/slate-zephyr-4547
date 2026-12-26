@@ -103,6 +103,7 @@ export const FEATURES = {
   reset: ['Leftover money', 'When a budget period ends, offers to move unspent money to an envelope you choose. It always asks first.'],
   lending: t.feature,
   statements: t.statementFeature,
+  interest: t.interestFeature,
 };
 
 const toggle = (id, details) => h`<div class="card"><label class="check"><input type="checkbox" name="${id}">

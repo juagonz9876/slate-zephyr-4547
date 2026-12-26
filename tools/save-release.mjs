@@ -51,6 +51,18 @@ if (T) {
     T.addTerms(s, gift.personId, { ...terms, dueDate: null });
     T.voidTerms(s, gift.personId);
   }
+  if (T.addRate) { // interest exists since 1.11.0
+    B.setFeature(s, 'interest', true, DAY);
+    const old = T.lend(s, { ...all, personId: gift.personId, envelopeId: 'env-savings', amountCents: 1000, note: 'Lamp', date: '2026-10-31' });
+    const rate = { kind: 'simple', percent: '10', per: 'year', from: '2026-10-31' };
+    const { id } = T.addRate(s, old.personId, rate);
+    T.editRate(s, old.personId, id, { ...rate, kind: 'compound', percent: '0.797', per: 'month' });
+    T.voidRate(s, old.personId, T.addRate(s, old.personId, { ...rate, percent: '3', from: '2026-12-01' }).id);
+    T.addRate(s, personId, { ...rate, percent: '5', from: DAY });
+    const both = T.addPayment(s, { ...cover, personId: old.personId, amountCents: 110 });
+    T.editPayment(s, both.id, { ...cover, amountCents: 100, note: 'With interest' });
+    T.writeOff(s, { ...cover, personId: old.personId, which: 'lent', amountCents: 50 });
+  }
 }
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);

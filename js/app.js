@@ -20,7 +20,7 @@ import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -210,6 +210,8 @@ function render() {
     'owed-to-me': () => B.hasFeature(state, 'lending') && owedToMe(state, today),
     person: () => B.hasFeature(state, 'lending') && personTab(state, id, today),
     statement: () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'statements') && lending.statement(id),
+    interest: () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'interest') && lending.interest(id),
+    'what-if': () => B.hasFeature(state, 'lending') && B.hasFeature(state, 'interest') && lending.whatIf(id),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
@@ -219,7 +221,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'what-if': 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -960,6 +962,7 @@ function showPlan() {
 }
 
 const forms = {
+  'what-if': () => document.activeElement?.blur(), // it already answers while typing
   unlock: (data) => unlock(data.get('passcode')),
   async 'first-passcode'(data) {
     const key = await newKeyFrom(data);
@@ -1055,7 +1058,8 @@ document.addEventListener('input', (event) => {
     const fits = cents !== null && cents <= pending.leftoverCents;
     $('#leftover-preview').innerHTML = fits ? V.leftoverPreview(state, pending, cents, event.target.form.elements.toId.value) : h`Enter an amount up to ${formatMoney(pending.leftoverCents)}.`;
   }
-  if ('cover' in event.target.dataset) lending.preview();
+  if (event.target.form?.querySelector('#cover-preview')) lending.preview(); // the date counts too: it decides how much interest is owed
+  if ('rateForm' in event.target.dataset) lending.rateTyped(event.target.form);
   const { filter: key } = event.target.dataset;
   if (key) {
     filter[key] = event.target.value;

@@ -19,7 +19,7 @@ function sameBudget(now, old) {
 }
 
 test('updates: every release since 1.2.0 has saved data to test with', () => {
-  const known = ['1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0', '1.7.1', '1.9.0'];
+  const known = ['1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0', '1.7.1', '1.9.0', '1.10.0'];
   assert.deepEqual(releases.map((r) => r.version).slice(0, known.length), known);
   assert.deepEqual(['1.10.0', '1.9.0', '1.2.0'].sort(byVersion), ['1.2.0', '1.9.0', '1.10.0']); // as numbers, not as text
   for (const r of releases) assert.ok(r.state.history.some((h) => h.voided) && r.state.history.some((h) => h.edits) && r.state.envelopes.some((e) => e.archived), r.version);
@@ -57,7 +57,8 @@ for (const { version, state, backup, passcode } of releases) {
 }
 
 /** Makes one update step itself stop, by the data version it leads to: older data can't already have what that step adds. */
-const FORCED = [[7, (s) => { s.tabEntries = [{ id: 'unexpected' }]; }], [8, (s) => { s.settings.features.statements = 'unexpected'; }]];
+const FORCED = [[7, (s) => { s.tabEntries = [{ id: 'unexpected' }]; }], [8, (s) => { s.settings.features.statements = 'unexpected'; }],
+  [9, (s) => { s.settings.features.interest = 'unexpected'; }]];
 
 test('updates: tabs and lending start switched off and empty', () => {
   for (const { state } of releases.filter((r) => r.state.schemaVersion < 7)) {
@@ -71,6 +72,14 @@ test('updates: statements start switched off, and nobody has agreed terms', () =
     const s = B.openSaved(JSON.stringify(state));
     assert.equal(s.settings.features.statements, false);
     assert.ok(s.people.every((p) => !('terms' in p)));
+  }
+});
+
+test('updates: interest starts switched off, and no tab has any', () => {
+  for (const { state } of releases.filter((r) => r.state.schemaVersion < 9)) {
+    const s = B.openSaved(JSON.stringify(state));
+    assert.equal(s.settings.features.interest, false);
+    assert.ok([...s.people, ...s.tabEntries].every((x) => !('interest' in x)));
   }
 });
 

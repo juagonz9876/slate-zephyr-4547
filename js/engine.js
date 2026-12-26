@@ -4,10 +4,10 @@
 import { MAX_CENTS } from './money.js';
 import { addDays, dayIn, isDate, isSchedule, monthOf, nextMonth, periodOf, previousMonth } from './dates.js';
 import { MAX_DIM, MODES, defaultLook } from './theme.js';
-import { refuseIfLent, refuseIfOwed, tabEntryOf, undoTabEntry, verifyTabs, voidTabEntry } from './tabs.js';
+import { refuseIfInterest, refuseIfLent, refuseIfOwed, tabEntryOf, undoTabEntry, verifyTabs, voidTabEntry } from './tabs.js';
 import { t } from './text.js';
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -460,13 +460,14 @@ export const hasFeature = (state, name) => (name === 'cushion'
   : state.settings.features[name]);
 
 export function setFeature(state, name, on, today) {
-  if (name === 'lending' && !on) refuseIfOwed(state);
+  if (name === 'lending' && !on) refuseIfOwed(state, today);
+  if (['lending', 'interest'].includes(name) && !on) refuseIfInterest(state, today);
   if (name !== 'cushion') {
     const { features } = state.settings;
     features[name] = on;
     if (name === 'weekly' && !on) features.reset = false; // leftovers need budget periods
-    if (name === 'lending' && !on) features.statements = false; // statements need tabs
-    if (name === 'statements' && on) features.lending = true;
+    if (name === 'lending' && !on) features.statements = features.interest = false; // both need tabs
+    if (['statements', 'interest'].includes(name) && on) features.lending = true;
     if (name === 'reset' && on) {
       features.weekly = true;
       startReset(state, today);
@@ -761,6 +762,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 5) s = { ...s, schemaVersion: 6, quickAdds: [] }; // version 6 added quick-add buttons and transfers
   if (s?.schemaVersion === 6) s = from6to7(s);
   if (s?.schemaVersion === 7) s = from7to8(s);
+  if (s?.schemaVersion === 8) s = from8to9(s);
   return s;
 }
 
@@ -822,6 +824,12 @@ function from6to7(s) {
 function from7to8(s) {
   if ('statements' in s.settings.features || s.people.some((p) => 'terms' in p)) throw new Error('version 7 data can’t have statements'); // never overwrite something unexpected
   return { ...s, schemaVersion: 8, settings: { ...s.settings, features: { ...s.settings.features, statements: false } } };
+}
+
+/** Version 9 added interest, switched off. Tabs without a rate have no interest, so people and entries stay as they are. */
+function from8to9(s) {
+  if ('interest' in s.settings.features || [...s.people, ...s.tabEntries].some((x) => 'interest' in x)) throw new Error('version 8 data can’t have interest'); // never overwrite something unexpected
+  return { ...s, schemaVersion: 9, settings: { ...s.settings, features: { ...s.settings.features, interest: false } } };
 }
 
 export function checkState(s) {

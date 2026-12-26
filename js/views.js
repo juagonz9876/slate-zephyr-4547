@@ -11,7 +11,7 @@ import {
   activeEnvelopes, backupDue, budgetPeriod, canAfford, canChangeEnvelope, defaultPurchaseEnvelope, findPurchases, getEnvelope, hasFeature, isMove, lastLeftover, leftToSpend, leftoverChoices, listPaydays,
   nextPayoutDate, payoutIsPaused, pendingLeftover, readMove, readyQuickAdds, sortedHistory, summarize,
 } from './engine.js';
-import { lentOut, totalOwed } from './tabs.js';
+import { lentOut, owedOn } from './tabs.js';
 import { t } from './text.js';
 
 export const option = (value, label, selected) => h`<option value="${value}" ${value === selected ? h`selected` : ''}>${label}</option>`;
@@ -94,6 +94,7 @@ export function home(state, today) {
   const waiting = pendingLeftover(state, today);
   const due = backupDue(state, today);
   const lentOn = hasFeature(state, 'lending');
+  const owed = lentOn ? owedOn(state, today).all : 0;
   return h`
     ${state.isSample ? h`<div class="notice"><strong>This is sample data.</strong> The numbers are made up so you can look around.
       <br><button class="link" data-act="go" data-to="settings">Reset to empty in Settings</button></div>` : ''}
@@ -112,7 +113,7 @@ export function home(state, today) {
         <button class="btn main" data-act="purchase">Add purchase</button>
         ${quickButtons(state)}
         <button class="btn" style="margin-top:10px" data-act="afford">Can I afford this?</button>
-        ${lentOn ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="owed-to-me"><span>${t.owedToMe}</span><span class="muted">${totalOwed(state) ? formatMoney(totalOwed(state)) : t.nobodyOwes}</span></button>` : ''}` : h`<h1>Home</h1>`}
+        ${lentOn ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="owed-to-me"><span>${t.owedToMe}</span><span class="muted">${owed ? formatMoney(owed) : t.nobodyOwes}</span></button>` : ''}` : h`<h1>Home</h1>`}
     </section>
     <h2 style="margin-top:8px">Envelopes</h2>
     ${envelopes.length ? '' : h`<div class="card stack"><p>An envelope holds money for one purpose, such as groceries or a trip.</p>

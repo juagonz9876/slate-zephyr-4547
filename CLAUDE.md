@@ -10,6 +10,9 @@ The owner is not a professional developer, so explain things in plain language.
 - **Never write the owner's name, real amounts, pay dates or payees anywhere in this repo**: not in code, tests,
   docs, sample data, screenshots or commit messages. Real amounts are typed on the phone during setup.
   Commit with the repo's own anonymous git identity and `TZ=UTC`.
+- **Never write a place name, address, city, state, region or country anywhere in this repo**: not in the app, its text, code, comments, tests,
+  test data, this file, commit messages or file names. Reasons that come from local rules stay outside the repo. The personal-data search looks for place names too.
+  Time zones in tests are UTC and `Etc/GMT` offsets. Runs with a named zone are made from outside the repo, by setting `TZ` for the whole test run.
 - **Never assume one person's setup.** Everything beyond envelopes is optional. If a feature is off, don't ask for it or show it.
 - **Plans, notes, documents and screenshots stay out of this repo** and its history. `.gitignore` blocks the usual kinds.
 - **Never push without the owner's approval for that specific change.** Scan files and history for personal data first.
@@ -43,6 +46,8 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/engine.js` | Every money rule. No screen or storage code. |
 | `js/tabs.js` | Every rule for tabs: who owes what, lending, payments, write-offs, gifts, and `verifyTabs()` |
 | `js/tab-views.js`, `js/tab-actions.js` | Screens, forms and buttons for tabs |
+| `js/interest.js` | The math for interest, the suggested rate and the cap. Its header explains how it counts |
+| `js/interest-views.js` | The interest screen, the form for a rate, and "What could I have earned?". Its buttons are in `js/tab-actions.js` |
 | `js/statement.js` | What a statement says: one list of parts, from which the preview, the PDF and the text message are all made |
 | `js/statement-views.js` | The statement screen and the form for agreed terms. Its buttons are in `js/tab-actions.js` |
 | `js/pdf.js` | Writes the PDF by hand, with no library |
@@ -71,6 +76,14 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   The envelope starts unticked every time. Money left out of the lists is still added up in one line, so a statement can't mislead about the total.
   Every statement carries the note that it is a record, not legal or tax advice. Keep the person's name out of the file name and the PDF's own details.
 - Agreed terms are `terms` on a person: text, date and optional due date. No amount depends on them. They keep earlier versions in `edits` and can be deleted and brought back, like entries.
+- Interest (since 1.11.0, `settings.features.interest`, off until turned on in Settings, and it turns on tabs too). Rates are `interest` on a person, each from its own date,
+  with `edits` and `voided` like entries. Unpaid interest is worked out from the dates every time and never saved, and never counts as lent out or available.
+  Paid or written-off interest is the `interest` list on a payment or write-off, beside `parts`. Its history entries have the type `interest`, apart from `repaid`.
+- Interest can't be covered before it was earned, so a change to a rate, date or payment that breaks this is refused. Interest can't be switched off while a rate counts or interest is owed.
+- `RATE_CAP` and `SUGGESTED_RATE` are in `js/interest.js`. The cap is 10% a year with compounding counted, and holds for typed, edited, brought-back and restored rates and for the what-if tool.
+  Raising it is safe. **Lowering it needs an `upgrade()` step first**, or saved rates above the new cap would make a budget refuse to save or restore.
+- `tests/interest.test.mjs` has a second calculator, written on its own. Keep it apart from `js/interest.js`, and never make one use the other.
+- "What could I have earned?" (`whatIf`) only reads. It must never save anything, and always says "not owed". The app gives no legal or tax advice and says so wherever a rate is chosen.
 - The PDF uses Helvetica, which is not stored in the file. Lines with other characters, such as emoji, become small pictures with the real text attached.
   Don't use the iPhone's Print command: old reports say it shows blank pages in Home Screen apps. Nothing may be awaited between the tap and `navigator.share`.
 - An envelope with open loans can't be archived, tabs can't be switched off while someone owes money, and no undo may reopen a loan in an archived envelope.
@@ -130,5 +143,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   passcode lock, encrypted storage and backups.
 - **Tabs and lending (built, 1.9.0):** lending, payments, gifts, write-offs, Owed to me (called Money out in 1.9.0) and the $10,000 warning.
 - **Statements (built, 1.10.0):** a person's tab as a PDF or text message, with optional agreed terms.
+- **Interest (built, 1.11.0):** simple or compound rates on a tab with a cap, interest in payments and statements, and "What could I have earned?".
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

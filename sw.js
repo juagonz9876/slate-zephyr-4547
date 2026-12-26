@@ -1,9 +1,9 @@
 // Saves the app's own files on the phone so it opens with no internet.
 // STAMP changes whenever a file changes: run "npm run stamp" after editing. A test checks it.
-const STAMP = '8e400a7a36f8';
+const STAMP = 'ba752c18ba11';
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/styles.css',
-  'js/app.js', 'js/dates.js', 'js/engine.js', 'js/gate.js', 'js/html.js', 'js/money.js', 'js/pdf.js', 'js/photo.js', 'js/search.js', 'js/seed.js', 'js/statement-views.js', 'js/statement.js', 'js/store.js', 'js/tab-actions.js', 'js/tab-views.js', 'js/tabs.js', 'js/text.js', 'js/theme.js', 'js/vault.js', 'js/views.js', 'js/welcome.js', 'js/words.js',
+  'js/app.js', 'js/dates.js', 'js/engine.js', 'js/gate.js', 'js/html.js', 'js/interest-views.js', 'js/interest.js', 'js/money.js', 'js/pdf.js', 'js/photo.js', 'js/search.js', 'js/seed.js', 'js/statement-views.js', 'js/statement.js', 'js/store.js', 'js/tab-actions.js', 'js/tab-views.js', 'js/tabs.js', 'js/text.js', 'js/theme.js', 'js/vault.js', 'js/views.js', 'js/welcome.js', 'js/words.js',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 const PREFIX = 'budget-app-';

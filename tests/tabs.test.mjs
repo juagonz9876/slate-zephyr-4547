@@ -444,7 +444,7 @@ test('saving: thousands of random changes in random order, and everything still 
 });
 
 test('words: new screens take every word from text.js, and every language has all of them', () => {
-  for (const f of ['tabs', 'tab-views', 'tab-actions']) {
+  for (const f of ['tabs', 'tab-views', 'tab-actions', 'interest', 'interest-views']) {
     const code = readFileSync(new URL(`../js/${f}.js`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$|\s\/\/ .*$/gm, '');
     const typed = [...code.matchAll(/>\s*([A-Za-z][a-z]+[^<>$`()]*)<\//g)].map((m) => m[1]);
     assert.deepEqual(typed, [], f);

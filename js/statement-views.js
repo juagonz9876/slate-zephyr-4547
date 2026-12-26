@@ -34,7 +34,7 @@ export function statement(state, id, showing, today) {
   if (!listEntries(state, id, 'charge').length) return h`${back}<div class="card muted">${words.nothing}</div>`;
   return h`${back}
     <h2>${words.choose}</h2>
-    <div class="card">${choicesFor(state, id).map((key) => h`<label class="check"><input type="checkbox" data-show="${key}" ${showing[key] ? h`checked` : ''}><span>${words.show[key]}</span></label>`)}
+    <div class="card">${choicesFor(state, id, today).map((key) => h`<label class="check"><input type="checkbox" data-show="${key}" ${showing[key] ? h`checked` : ''}><span>${words.show[key]}</span></label>`)}
       <p class="muted small" style="margin-top:8px">${words.chooseHelp}</p></div>
     <h2>${words.terms}</h2>${termsRow(id, person.terms)}
     <h2>${words.previewTitle}</h2>

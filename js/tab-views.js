@@ -3,9 +3,10 @@
 import { showDate } from './dates.js';
 import { activeEnvelopes, getEnvelope, hasFeature } from './engine.js';
 import { h } from './html.js';
+import { rateNow } from './interest-views.js';
 import { formatMoney, toInput } from './money.js';
 import {
-  REASONS, describeCover, getPerson, getTabEntry, limitLevel, openCharges, owedBy, planPayment, runningBalances, statusOf, totalOwed,
+  REASONS, describeCover, getPerson, getTabEntry, limitLevel, openCharges, owedOn, planPayment, runningBalances, statusOf,
 } from './tabs.js';
 import { t } from './text.js';
 import { amountField, dateField, finish, noteField, option } from './views.js';
@@ -30,7 +31,8 @@ const chargeRow = (state, info, today, balance) => {
       <span class="title">${charge.note}</span>
       <span class="sub">${[showDate(charge.date, today), envelopeName(state, charge.envelopeId), owedAfter(state, charge, balance)].filter(Boolean).join(' · ')}
         <span class="tag">${t.status[status]}</span>${charge.edited ? h` <span class="tag">${t.edited}</span>` : ''}</span></span>
-    <span class="num amount-side">${formatMoney(charge.amountCents)}${open && open !== charge.amountCents ? h`<span class="sub">${t.left(formatMoney(open))}</span>` : ''}</span></button></li>`;
+    <span class="num amount-side">${formatMoney(charge.amountCents)}${open && open !== charge.amountCents ? h`<span class="sub">${t.left(formatMoney(open))}</span>` : ''}${
+      info.interest ? h`<span class="sub">${t.interest.left(formatMoney(info.interest))}</span>` : ''}</span></button></li>`;
 };
 
 // ---------- Owed to me ----------
@@ -38,20 +40,21 @@ const chargeRow = (state, info, today, balance) => {
 const SHOWN = 5;
 
 export function owedToMe(state, today) {
-  const all = openCharges(state).reverse();
+  const all = openCharges(state, { asOf: today }).reverse();
+  const total = owedOn(state, today);
   const cards = state.people.map((person) => {
     const charges = all.filter((c) => c.charge.personId === person.id);
-    return { person, charges: [...charges.filter((c) => c.open), ...charges.filter((c) => !c.open)], owed: owedBy(state, person.id) };
+    return { person, charges: [...charges.filter((c) => c.open + c.interest), ...charges.filter((c) => !(c.open + c.interest))], ...owedOn(state, today, person.id) };
   });
-  const card = ({ person, charges, owed }) => h`<h2 class="person"><button class="link" data-act="go" data-to="person/${person.id}">${person.name}</button><span class="num">${formatMoney(owed)}</span></h2>
-    ${limitNotice(person, owed)}
+  const card = ({ person, charges, lent, all: owed }) => h`<h2 class="person"><button class="link" data-act="go" data-to="person/${person.id}">${person.name}</button><span class="num">${formatMoney(owed)}</span></h2>
+    ${limitNotice(person, lent)}
     <ul class="rows">${charges.slice(0, SHOWN).map((c) => chargeRow(state, c, today))}
       <li><button class="row" data-act="go" data-to="person/${person.id}"><span class="grow">${charges.length > SHOWN ? t.more(charges.length - SHOWN) : charges.length ? t.seeTab : t.onlyGifts}</span><span aria-hidden="true">›</span></button></li></ul>`;
-  const owing = cards.filter((c) => c.owed).sort((a, b) => b.owed - a.owed);
-  const settled = cards.filter((c) => !c.owed);
+  const owing = cards.filter((c) => c.all).sort((a, b) => b.all - a.all);
+  const settled = cards.filter((c) => !c.all);
   return h`${back('home', t.home)}
     <section class="hero"><h1>${t.owedToMe}</h1><p class="muted">${t.totalOwed}</p>
-      <span class="big num">${formatMoney(totalOwed(state))}</span><p class="muted">${t.notSpendable}</p>
+      <span class="big num">${formatMoney(total.all)}</span>${total.interest ? h`<p class="muted">${t.interest.alsoOwed(formatMoney(total.interest))}</p>` : ''}<p class="muted">${t.notSpendable}</p>
       <button class="btn main" style="margin-top:14px" data-act="lend">${t.addToTab}</button></section>
     ${state.people.length ? '' : h`<div class="card muted">${t.emptyOwed}</div>`}
     ${owing.map(card)}
@@ -62,20 +65,22 @@ export function owedToMe(state, today) {
 
 function eventRow(state, x, today, balance) {
   const title = x.note || (x.kind === 'payment' ? t.payment : x.reason === 'gift' ? t.turnedIntoGift : t.writtenOff);
-  const kind = x.kind === 'payment' ? t.into(names(state, x.parts.map((p) => p.envelopeId)))
+  const kind = x.kind === 'payment' ? t.into(names(state, [...x.parts, ...(x.interest ?? [])].map((p) => p.envelopeId)))
     : x.kind === 'gift' ? envelopeName(state, x.envelopeId) : x.kind === 'charge' ? envelopeName(state, x.envelopeId)
       : x.reason === 'gift' ? t.turnedIntoGift : t.writtenOff;
+  const ofInterest = x.interest && t.interest.included(formatMoney(x.interest.reduce((sum, p) => sum + p.cents, 0)));
   return h`<li><button class="row ${x.voided ? 'void' : ''}" data-act="tab-entry" data-id="${x.id}"><span class="grow"><span class="title">${title}</span>
-      <span class="sub">${[showDate(x.date, today), kind === title ? '' : kind, owedAfter(state, x, balance)].filter(Boolean).join(' · ')}
+      <span class="sub">${[showDate(x.date, today), kind === title ? '' : kind, ofInterest, owedAfter(state, x, balance)].filter(Boolean).join(' · ')}
         ${x.voided ? h`<span class="tag">${t.deleted}</span>` : x.edited ? h`<span class="tag">${t.edited}</span>` : ''}</span></span>
     <span class="num ${x.kind === 'payment' ? 'good' : ''}">${formatMoney(x.amountCents)}</span></button></li>`;
 }
 
 export function personTab(state, id, today) {
   const person = getPerson(state, id);
-  const charges = openCharges(state, { personId: id }).reverse();
+  const charges = openCharges(state, { personId: id, asOf: today }).reverse();
   const sum = (key) => charges.reduce((n, c) => n + c[key], 0);
-  const owed = sum('open');
+  const [lentNow, interest] = [sum('open'), sum('interest')];
+  const owed = lentNow + interest;
   const balances = runningBalances(state, id);
   const newest = (test) => state.tabEntries.map((x, i) => ({ x, i })).filter(({ x }) => x.personId === id && test(x))
     .sort((a, b) => (a.x.date === b.x.date ? b.i - a.i : a.x.date < b.x.date ? 1 : -1)).map(({ x }) => x);
@@ -86,13 +91,15 @@ export function personTab(state, id, today) {
   return h`${back('owed-to-me', t.back)}
     <section class="hero"><h1>${person.name}</h1><p class="muted">${t.owes}</p>
       <span class="big num">${formatMoney(owed)}</span>
+      ${interest ? h`<p><strong>${t.interest.split(formatMoney(lentNow), formatMoney(interest))}</strong></p>` : ''}
       <p class="muted">${t.totals(formatMoney(lent), formatMoney(sum('paid')), sum('written') ? formatMoney(sum('written')) : '')}</p>
       ${owed ? h`<button class="btn main" style="margin-top:14px" data-act="pay" data-id="${id}">${t.recordPayment}</button>` : ''}
       <div class="pair" style="margin-top:10px"><button class="btn ${owed ? '' : 'main'}" data-act="lend" data-person="${id}">${t.addToTab}</button>
         ${owed ? h`<button class="btn" data-act="write-off" data-id="${id}">${t.writeOff}</button>` : ''}</div>
       ${charges.length && hasFeature(state, 'statements') ? h`<button class="btn" style="margin-top:10px" data-act="go" data-to="statement/${id}">${t.statement.open}</button>` : ''}
+      ${hasFeature(state, 'interest') ? h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="interest/${id}"><span>${t.interest.open}</span><span class="muted">${rateNow(person, today)}</span></button>` : ''}
       <button class="link" data-act="rename-person" data-id="${id}">${t.rename}</button></section>
-    ${limitNotice(person, owed)}
+    ${limitNotice(person, lentNow)}
     <h2>${t.charges}</h2>
     ${charges.length || deleted.length ? h`<ul class="rows">${charges.map((c) => chargeRow(state, c, today, balances.get(c.charge.id)))}${deleted.map((x) => eventRow(state, x, today))}</ul>`
       : h`<div class="card muted">${t.none}</div>`}
@@ -122,26 +129,28 @@ export function lendSheet(state, { personId = '', envelopeId }, today) {
 }
 
 /** Which charges it covers. `x` is the payment or write-off being changed, if there is one. */
-function coverFields(state, personId, which, x, optional) {
-  const open = openCharges(state, { personId, ignoreId: x?.id }).filter((c) => c.open);
-  const single = ['oldest', ...open.map((c) => c.charge.id)].join('|');
-  const part = (id) => x?.parts.find((p) => p.chargeId === id)?.cents;
+function coverFields(state, personId, which, x, optional, today) {
+  const open = openCharges(state, { personId, ignoreId: x?.id, asOf: x?.date ?? today }).filter((c) => c.open + c.interest);
+  const interest = open.some((c) => c.interest);
+  const single = ['oldest', 'lent', ...open.map((c) => c.charge.id)].join('|');
+  const part = (id, list = x?.parts) => list?.find((p) => p.chargeId === id)?.cents;
   return h`<label class="field" data-when="which:${single}"><span>${optional ? t.writeOffAmount : t.amount}</span>
       <input class="money" name="amount" data-cover inputmode="decimal" autocomplete="off" placeholder="0.00" value="${x ? toInput(x.amountCents) : ''}">${optional ? h`<small>${t.everything}</small>` : ''}</label>
-    ${open.length > 1 ? field(t.which, h`<select name="which" data-cover>${option('oldest', t.oldestFirst, which)}
-      ${open.map((c) => option(c.charge.id, t.chargeOption(c.charge.note, formatMoney(c.open)), which))}${option('split', t.splitMyself, which)}</select>`)
+    ${open.length > 1 || interest ? field(t.which, h`<select name="which" data-cover>${option('oldest', interest ? t.interest.first : t.oldestFirst, which)}${interest ? option('lent', t.interest.lentFirst, which) : ''}
+      ${open.length > 1 ? open.map((c) => option(c.charge.id, t.chargeOption(c.charge.note, formatMoney(c.open + c.interest)), which)) : ''}${option('split', t.splitMyself, which)}</select>`)
       : h`<input type="hidden" name="which" value="oldest">`}
-    <div class="stack" data-when="which:split">${open.map((c) => field(c.charge.note, moneyInput(`part-${c.charge.id}`, part(c.charge.id)), t.upTo(formatMoney(c.open))))}</div>`;
+    <div class="stack" data-when="which:split">${open.map((c) => h`${c.open ? field(c.charge.note, moneyInput(`part-${c.charge.id}`, part(c.charge.id)), t.upTo(formatMoney(c.open))) : ''}
+      ${c.interest ? field(t.interest.partFor(c.charge.note), moneyInput(`interest-${c.charge.id}`, part(c.charge.id, x?.interest)), t.upTo(formatMoney(c.interest))) : ''}`)}</div>`;
 }
 
 export function paymentSheet(state, personId, today, { x = null, which = 'oldest' } = {}) {
   const now = x ? describeCover(state, x) : { which, toId: 'source' };
-  const open = openCharges(state, { personId, ignoreId: x?.id }).filter((c) => c.open);
-  const fromEnvelope = open.some((c) => c.charge.envelopeId);
+  const open = openCharges(state, { personId, ignoreId: x?.id, asOf: x?.date ?? today }).filter((c) => c.open + c.interest);
+  const fromEnvelope = open.some((c) => c.charge.envelopeId && !getEnvelope(state, c.charge.envelopeId).archived);
   const recorded = open.some((c) => !c.charge.envelopeId);
   const main = state.settings.spendingEnvelopeId ?? activeEnvelopes(state)[0]?.id;
   const toId = now.toId === 'source' && !fromEnvelope ? main : now.toId;
-  return h`${coverFields(state, personId, now.which, x, false)}
+  return h`${coverFields(state, personId, now.which, x, false, today)}
     ${field(t.goesTo, h`<select name="toId" data-cover>${fromEnvelope ? option('source', t.backToSource, toId) : ''}${now.toId === 'keep' ? option('keep', t.keepPlaces, toId) : ''}
       ${envelopeOptions(state, toId, toId)}</select>`)}
     ${fromEnvelope && recorded ? h`<div data-when="toId:source|keep">${field(t.fallback, h`<select name="fallbackId" data-cover>${envelopeOptions(state, main)}</select>`)}</div>` : ''}
@@ -156,12 +165,12 @@ export function paymentPreview(state, personId, input, x) {
   if (!input) return t.previewEmpty;
   let plan;
   try { plan = planPayment(state, personId, input, x); } catch (error) { return error.message; }
-  return h`<strong>${t.previewTitle}</strong><ul class="parts">${plan.parts.map((p) => h`<li><span>${t.previewPart(envelopeName(state, p.envelopeId), formatMoney(p.cents), getTabEntry(state, p.chargeId).note)}</span></li>`)}</ul>
+  return h`<strong>${t.previewTitle}</strong><ul class="parts">${plan.interest.map((p) => h`<li><span>${t.interest.preview(envelopeName(state, p.envelopeId), formatMoney(p.cents), getTabEntry(state, p.chargeId).note)}</span></li>`)}${plan.parts.map((p) => h`<li><span>${t.previewPart(envelopeName(state, p.envelopeId), formatMoney(p.cents), getTabEntry(state, p.chargeId).note)}</span></li>`)}</ul>
     ${plan.extraCents ? h`<p>${t.previewExtra(formatMoney(plan.extraCents))}</p>` : ''}`;
 }
 
 export function writeOffSheet(state, personId, today, { x = null, which = 'oldest' } = {}) {
-  return h`<p>${t.writeOffHelp}</p>${coverFields(state, personId, x ? describeCover(state, x).which : which, x, true)}
+  return h`<p>${t.writeOffHelp}</p>${coverFields(state, personId, x ? describeCover(state, x).which : which, x, true, today)}
     ${field(t.reason, h`<select name="reason">${REASONS.map((r) => option(r, t.reasons[r], x?.reason ?? 'forgiven'))}</select>`)}
     ${noteField(t.noteOptional, x?.note)}${dateField(x?.date ?? today, today)}${finish(x ? t.saveChanges : t.writeOff)}`;
 }
@@ -180,11 +189,12 @@ export function tabEntrySheet(state, x, today) {
   const remove = h`<button type="button" class="btn danger" data-act="tab-delete" data-id="${x.id}">${t.deleteThis[x.kind]}</button>`;
   if (x.kind === 'payment') return h`${top}${paymentSheet(state, x.personId, today, { x })}${remove}${earlier}`;
   if (x.kind === 'writeoff') return h`${top}${writeOffSheet(state, x.personId, today, { x })}${remove}${earlier}`;
-  const info = openCharges(state, { personId: x.personId }).find((c) => c.charge.id === x.id);
+  const info = openCharges(state, { personId: x.personId, asOf: today }).find((c) => c.charge.id === x.id);
   const covered = info ? info.paid + info.written : 0;
   return h`${top}${info ? h`<ul class="parts"><li><span>${t.status[statusOf(info)]}</span><span class="num">${t.left(formatMoney(info.open))}</span></li>
-      ${covered ? h`<li><span>${t.covered}</span><span class="num">${formatMoney(covered)}</span></li>` : ''}</ul>` : ''}
-    ${info?.open ? h`<div class="pair"><button type="button" class="btn" data-act="pay" data-id="${x.personId}" data-charge="${x.id}">${t.payThis}</button>
+      ${covered ? h`<li><span>${t.covered}</span><span class="num">${formatMoney(covered)}</span></li>` : ''}
+      ${info.interest ? h`<li><span>${t.interest.title}</span><span class="num">${t.left(formatMoney(info.interest))}</span></li>` : ''}</ul>` : ''}
+    ${info?.open || info?.interest ? h`<div class="pair"><button type="button" class="btn" data-act="pay" data-id="${x.personId}" data-charge="${x.id}">${t.payThis}</button>
       <button type="button" class="btn" data-act="write-off" data-id="${x.personId}" data-charge="${x.id}">${t.writeOffThis}</button></div>` : ''}
     ${amountField(x.amountCents)}${noteField(t.forWhat, x.note)}${sourceField(state, x.envelopeId ?? '', x.kind === 'charge')}${dateField(x.date, today)}
     ${x.envelopeId ? h`<p class="muted small">${t.linked}</p>` : ''}${finish(t.saveChanges)}${remove}${earlier}`;

@@ -71,7 +71,7 @@ export function findEntries(state, { search = '', envelopeId = '', from = '', to
 /** What a row says it is. Loans, repayments and gifts also name the person. */
 export function entryLabel(state, entry) {
   const onTab = tabEntryOf(state, entry);
-  return onTab ? { lend: t.lentTo, repaid: t.repaidBy, gift: t.giftTo }[entry.type](getPerson(state, onTab.personId).name) : TYPE[entry.type];
+  return onTab ? { lend: t.lentTo, repaid: t.repaidBy, interest: t.interestFrom, gift: t.giftTo }[entry.type](getPerson(state, onTab.personId).name) : TYPE[entry.type];
 }
 
 /** "Moved to Food" or "Moved from Savings", for the two halves of a transfer. */

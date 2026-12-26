@@ -28,6 +28,15 @@ export function nextMonth(month) {
   return m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`;
 }
 
+export const daysBetween = (from, to) => Math.round((toUTC(to) - toUTC(from)) / DAY_MS);
+
+/** The month that is a number of months after a date's month. */
+export function monthsAfter(iso, count) {
+  const [y, m] = iso.split('-').map(Number);
+  const months = y * 12 + m - 1 + count;
+  return `${String(Math.floor(months / 12)).padStart(4, '0')}-${pad((months % 12) + 1)}`;
+}
+
 /** The 7-day week containing a date, given which weekday weeks start on. */
 export function weekOf(iso, startsOn) {
   const start = addDays(iso, -((weekday(iso) - startsOn + 7) % 7));
@@ -49,6 +58,9 @@ export function shortDate(iso) {
   const [, m, d] = iso.split('-').map(Number);
   return `${MONTHS[m - 1]} ${d}`;
 }
+
+/** "2026-12" -> "Dec 2026" */
+export const monthName = (month) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 
 /** "Dec 25, 2026", for anything read on another day or by someone else. */
 export const fullDate = (iso) => `${shortDate(iso)}, ${iso.slice(0, 4)}`;
