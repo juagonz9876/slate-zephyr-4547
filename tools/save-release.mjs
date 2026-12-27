@@ -79,6 +79,20 @@ if (D) {
   D.payDebt(s, cash.id, { ...all, amountCents: 500, envelopeId: 'env-savings' });
   D.voidDebt(s, D.addDebt(s, { ...all, name: 'Old one', totalCents: 700, cash: { envelopeId: 'env-savings', cents: 700 } }).id);
 }
+const P = await load('js/plans.js').catch(() => null); // payoff plans exist since 1.14.0
+if (P) {
+  B.setFeature(s, 'payoff', true, DAY);
+  const pay = { date: DAY, today: DAY, envelopeId: 'env-savings' };
+  const frame = { start: '2026-11-30', months: 6, deadline: '2027-05-30', every: 'monthly', target: '2027-04-30', first: '2026-12-30', today: DAY };
+  const sofa = P.addPlan(s, { ...frame, name: 'Sofa', totalCents: 10000, alreadyPaidCents: 1000 });
+  P.editPlanEntry(s, P.payPlan(s, sofa.id, { ...pay, amountCents: 700 }).id, { ...pay, amountCents: 800, envelopeId: 'env-spending' });
+  P.voidPlanEntry(s, P.payPlan(s, sofa.id, { ...pay, amountCents: 100 }).id);
+  P.movePlanDate(s, sofa.id, 2, '2027-02-03', DAY);
+  P.editPlan(s, sofa.id, { ...frame, name: 'Sofa bed', again: true, totalCents: 11000, every: 'biweekly' });
+  const old = P.addPlan(s, { ...frame, name: 'Lamp, café', totalCents: 500 });
+  P.payPlan(s, old.id, { ...pay, amountCents: 200 });
+  P.voidPlan(s, old.id);
+}
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);
 B.checkState(s);

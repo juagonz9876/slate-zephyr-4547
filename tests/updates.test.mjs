@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from '../js/engine.js';
 import * as D from '../js/debts.js';
+import * as P from '../js/plans.js';
 import { tabEntryOf } from '../js/tabs.js';
 import { byVersion, releases } from '../tools/releases.mjs';
 import { openWithPasscode, readBox } from '../js/vault.js';
@@ -12,7 +13,7 @@ import { sampleState } from './sample.mjs';
 /** Everything the person entered or chose. New settings may be added, but nothing old may change. */
 function sameBudget(now, old) {
   for (const list of ['history', 'envelopes', 'categories', 'scheduledPayouts', 'isSample']) assert.deepEqual(now[list], old[list], list);
-  for (const list of ['quickAdds', 'people', 'tabEntries', 'debts']) assert.deepEqual(now[list], old[list] ?? [], list);
+  for (const list of ['quickAdds', 'people', 'tabEntries', 'debts', 'plans']) assert.deepEqual(now[list], old[list] ?? [], list);
   const { features, reset, ...rest } = old.settings;
   for (const [key, value] of Object.entries(rest)) assert.deepEqual(now.settings[key], value, key);
   for (const [key, value] of Object.entries(features)) assert.equal(now.settings.features[key], value, key);
@@ -44,6 +45,7 @@ for (const { version, state, backup, passcode } of releases) {
       if (B.getEnvelope(s, h.envelopeId).archived) continue;
       if (tabEntryOf(s, h)) continue; // tabs have their own rules, checked in tabs.test.mjs
       if (D.debtOf(s, h)) continue; // debts are checked below
+      if (P.planOf(s, h)) continue; // and plans
       const was = [h.voided, h.amountCents, h.date, h.note, h.envelopeId];
       if (h.voided) { B.undoChange(s, h.id); assert.ok(h.amountCents); B.voidEntry(s, h.id); }
       else { B.voidEntry(s, h.id); assert.equal(h.amountCents, 0); B.undoChange(s, h.id); }
@@ -59,6 +61,15 @@ for (const { version, state, backup, passcode } of releases) {
         assert.equal(facts(), was);
       }
     }
+    for (const plan of s.plans) {
+      const facts = () => JSON.stringify([balances(), !!plan.voided, plan.totalCents, P.planSums(plan), plan.schedule]);
+      const was = facts();
+      const turns = [[plan, P.voidPlan, P.undoPlan], ...(plan.voided ? [] : plan.entries.map((x) => [x, P.voidPlanEntry, P.undoPlanEntry]))];
+      for (const [x, remove, back] of turns) {
+        for (const step of x.voided ? [back, remove] : [remove, back]) { step(s, x.id); B.checkState(s); }
+        assert.equal(facts(), was);
+      }
+    }
     B.checkState(s);
   });
   test(`updates: a backup file made in ${version} opens`, async () => {
@@ -69,7 +80,8 @@ for (const { version, state, backup, passcode } of releases) {
 
 /** Makes one update step itself stop, by the data version it leads to: older data can't already have what that step adds. */
 const FORCED = [[7, (s) => { s.tabEntries = [{ id: 'unexpected' }]; }], [8, (s) => { s.settings.features.statements = 'unexpected'; }],
-  [9, (s) => { s.settings.features.interest = 'unexpected'; }], [10, (s) => { s.debts = [{ id: 'unexpected' }]; }]];
+  [9, (s) => { s.settings.features.interest = 'unexpected'; }], [10, (s) => { s.debts = [{ id: 'unexpected' }]; }],
+  [11, (s) => { s.plans = [{ id: 'unexpected' }]; }]];
 
 test('updates: tabs and lending start switched off and empty', () => {
   for (const { state } of releases.filter((r) => r.state.schemaVersion < 7)) {
@@ -99,9 +111,21 @@ test('updates: "I owe" adds one empty list and a switch that is off, and rewrite
     const { debts, ...s } = B.openSaved(JSON.stringify(state));
     assert.deepEqual([debts, s.settings.features.owing], [[], false]);
     delete s.settings.features.owing;
+    delete s.plans; // added in version 11, with its switch
+    delete s.settings.features.payoff;
     assert.deepEqual({ ...s, schemaVersion: 9 }, state);
   }
   for (const { state } of releases.filter((r) => r.state.schemaVersion < 9)) assert.deepEqual(B.openSaved(JSON.stringify(state)).debts, []);
+});
+
+test('updates: payoff plans add one empty list and a switch that is off, and rewrite nothing', () => {
+  for (const { state } of releases.filter((r) => r.state.schemaVersion === 10)) {
+    const { plans, ...s } = B.openSaved(JSON.stringify(state));
+    assert.deepEqual([plans, s.settings.features.payoff], [[], false]);
+    delete s.settings.features.payoff;
+    assert.deepEqual({ ...s, schemaVersion: 10 }, state);
+  }
+  for (const { state } of releases.filter((r) => r.state.schemaVersion < 10)) assert.deepEqual(B.openSaved(JSON.stringify(state)).plans, []);
 });
 
 test('updates: every update step that is forced to fail stops there, and the saved data is not touched', () => {

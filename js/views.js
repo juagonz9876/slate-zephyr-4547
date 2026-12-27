@@ -12,6 +12,8 @@ import {
   nextPayoutDate, payoutIsPaused, pendingLeftover, readMove, readyQuickAdds, sortedHistory, summarize,
 } from './engine.js';
 import { totalIOwe } from './debts.js';
+import { planNotices } from './plan-views.js';
+import { totalOnPlans } from './plans.js';
 import { lentOut, owedOn } from './tabs.js';
 import { t } from './text.js';
 
@@ -97,7 +99,9 @@ export function home(state, today) {
   const lentOn = hasFeature(state, 'lending');
   const owed = lentOn ? owedOn(state, today).all : 0;
   const [oweOn, iOwe] = [hasFeature(state, 'owing'), totalIOwe(state)];
-  const owing = [lentOn && ['owed-to-me', t.owedToMe, owed ? formatMoney(owed) : t.nobodyOwes], oweOn && ['i-owe', t.debts.title, iOwe ? formatMoney(iOwe) : t.debts.nothing]]
+  const [plansOn, onPlans] = [hasFeature(state, 'payoff'), totalOnPlans(state)];
+  const owing = [lentOn && ['owed-to-me', t.owedToMe, owed ? formatMoney(owed) : t.nobodyOwes], oweOn && ['i-owe', t.debts.title, iOwe ? formatMoney(iOwe) : t.debts.nothing],
+    plansOn && ['plans', t.plans.title, onPlans ? formatMoney(onPlans) : t.plans.nothing]]
     .filter(Boolean).map(([to, name, says]) => h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="${to}"><span>${name}</span><span class="muted">${says}</span></button>`);
   return h`
     ${state.isSample ? h`<div class="notice"><strong>This is sample data.</strong> The numbers are made up so you can look around.
@@ -112,12 +116,13 @@ export function home(state, today) {
       <br><button class="link" data-act="leftover">${waiting.leftoverCents ? h`Decide about ${formatMoney(waiting.leftoverCents)} left over` : `Finish the ${periodWord(state)}`}</button></div>` : ''}
     ${below.map((e) => h`<div class="notice alert"><strong>${e.name} is below zero.</strong>
       It is short by <span class="num">${formatMoney(-e.balanceCents)}</span>.</div>`)}
+    ${plansOn ? planNotices(state, today) : ''}
     <section class="hero">
       ${envelopes.length ? h`${leftHero(state, today)}
         <div class="pair even"><button class="btn main" data-act="purchase">Add purchase</button>
           <button class="btn" data-act="afford">Can I afford this?</button></div>
         ${quickButtons(state)}
-        ${owing.length > 1 ? h`<div class="pair even">${owing}</div>` : owing}` : h`<h1>Home</h1>${oweOn ? owing : ''}`}
+        ${owing.length > 1 ? h`<div class="pair even">${owing.slice(0, 2)}</div>${owing.slice(2)}` : owing}` : h`<h1>Home</h1>${oweOn || plansOn ? owing : ''}`}
     </section>
     <h2 style="margin-top:8px">Envelopes</h2>
     ${envelopes.length ? '' : h`<div class="card stack"><p>An envelope holds money for one purpose, such as groceries or a trip.</p>

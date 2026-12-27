@@ -157,6 +157,10 @@ button.row:active { background: var(--raised); }
 .debt > .btn { margin-top: 12px; }
 .fold .debt { margin-top: 12px; }
 .drop { flex: none; width: 52px; padding: 0; }
+.answer { font-size: 38px; font-weight: 700; line-height: 1.1; }
+.split > span:first-child { text-align: left; }
+.split[aria-pressed="true"] { outline: 2px solid var(--link); }
+.more > summary { padding: 8px 0; color: var(--link); font-weight: 600; cursor: pointer; }
 .meter { height: 6px; border-radius: 3px; background: var(--track); margin-top: 8px; overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
 

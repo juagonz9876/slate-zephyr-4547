@@ -37,6 +37,9 @@ export function monthsAfter(iso, count) {
   return `${String(Math.floor(months / 12)).padStart(4, '0')}-${pad((months % 12) + 1)}`;
 }
 
+/** The same day some months later or earlier. Day 31 becomes the last day in shorter months, and is 31 again after them. */
+export const addMonths = (iso, count, day = Number(iso.slice(8))) => dayIn(monthsAfter(iso, count), day);
+
 /** The 7-day week containing a date, given which weekday weeks start on. */
 export function weekOf(iso, startsOn) {
   const start = addDays(iso, -((weekday(iso) - startsOn + 7) % 7));
