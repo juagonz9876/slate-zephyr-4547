@@ -22,6 +22,7 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
+    It does the same for 1.18.0 and 1.19.0. For 1.19.0 every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`.
     It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
@@ -59,7 +60,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/cash.js` | Every rule for "Cash and bank", the payday checklist and "Total money", and `verifyCash()` |
 | `js/cash-views.js`, `js/cash-actions.js` | Their screens, forms and buttons, and the "Paid from" field for every other form |
 | `js/pdf.js` | Writes the PDF by hand, with no library |
-| `js/text.js` | The words for everything added since 1.9.0, by language |
+| `js/text.js` | Every word the app shows, by language. It imports nothing |
 | `js/search.js` | The one search used by History and Spending, and the names of entry types |
 | `js/money.js`, `js/dates.js` | Cents and calendar-date helpers |
 | `js/seed.js` | Suggested envelopes, presets and `newBudget()`, all at $0.00 |
@@ -71,7 +72,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/welcome.js` | The welcome story: its screens and pictures. Its words are in `js/text.js` |
 | `js/in-out.js` | "Add or take out money": its two screens, the quick amounts in Settings, Undo all, and their buttons |
 | `js/gate.js` | Setup and lock screens, feature names, schedule fields |
-| `js/views.js`, `js/html.js` | Data to HTML. `h` escapes every value. |
+| `js/views.js`, `js/html.js` | Data to HTML. `h` escapes every value. `fill` puts HTML, such as a bold amount, into a blank of a text. |
 | `js/app.js` | Taps, forms, locking, saving, payout catch-up on open |
 | `sw.js`, `manifest.json` | Offline use and install |
 
@@ -136,7 +137,10 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   With Cash and bank on, several at once uses the place each envelope is normally kept in. While the switch is off, nothing of it shows, not even Undo all.
 - Quick amounts are `settings.quickAmounts`: 1 to 6 different amounts in cents, smallest first, changed in Envelopes and buttons. They are fixed on purpose and never follow what was typed before.
 - What is typed on these two screens stays in memory only, survives a redraw, and is cleared by `lock()`.
-- New words go in `js/text.js`, never inside screens or rules. A test checks this. Older screens still hold their own words.
+- Every visible word goes in `js/text.js` (since 1.20.0), never inside screens or rules. `tests/words.test.mjs` fails if one is written anywhere else. It lists the few exceptions, each with its reason.
+  - A text is a whole sentence with blanks for names and amounts. Never join pieces of a sentence, and write "week" and "period" out as two texts (`weekOrPeriod()` in `js/views.js` picks one).
+  - `notes` in `js/text.js` are saved with the data. Changing one changes what is saved from then on, so leave them alone.
+  - `index.html` and `manifest.json` hold their own few words, because they show before any code runs.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
@@ -203,5 +207,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Updated welcome (built, 1.17.0):** the welcome matches the current app. No change to saved data.
 - **Help guide (built, 1.18.0):** 30 topics in Settings with a search. No change to saved data.
 - **Add or take out money (built, 1.19.0):** one button on Home for one envelope or several at once, with quick amounts.
+- **Texts in one place (built, 1.20.0):** all older words moved to `js/text.js`, with nothing visible changed. The first of two steps for optional Spanish. The second needs the owner's approval first.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

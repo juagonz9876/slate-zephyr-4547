@@ -101,7 +101,7 @@ export function cashActions({ budget, today, openSheet, ask, finish, okBelowZero
       const others = Object.keys(FEATURES).filter((f) => f !== feature && f in now && now[f] !== before[f]);
       const ours = C.CASH_SWITCHES.includes(feature) || others.some((f) => C.CASH_SWITCHES.includes(f));
       const message = ours && others.length ? (on ? c.alsoOn : c.alsoOff)(FEATURES[feature][0], names(others)) : '';
-      toast(message || (on ? 'Turned on' : 'Turned off'));
+      toast(message || (on ? t.turnedOn : t.turnedOff));
       if (now.cash && !before.cash) openSheet(c.startTitle, W.startSheet(message), () => {});
     },
   };

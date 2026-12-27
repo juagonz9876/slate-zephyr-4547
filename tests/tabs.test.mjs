@@ -253,7 +253,8 @@ test('words: the old names for this feature are gone', () => {
   const all = [];
   const collect = (v) => { if (typeof v === 'string') all.push(v); else if (typeof v === 'function') all.push(String(v)); else Object.values(v).forEach(collect); };
   collect(TEXT.en);
-  for (const words of all) assert.doesNotMatch(words, /\btabs?\b|lend from this/i);
+  const browserTabs = /another tab|only one tab|private tab|Payday tab/i; // other kinds of tabs
+  for (const words of all) assert.doesNotMatch(words.replace(browserTabs, ''), /\btabs?\b|lend from this/i);
 });
 
 test('switch: starts off, changes nothing while off, and can’t hide open loans', () => {

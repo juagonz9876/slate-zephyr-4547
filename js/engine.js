@@ -19,6 +19,7 @@ export class BudgetError extends Error {}
 /** Saved data that this version can't bring up to date. The saved copy must be left exactly as it is. */
 export class UpdateError extends BudgetError {}
 const fail = (message) => { throw new BudgetError(message); };
+const no = t.refused;
 
 let counter = 0;
 export const newId = (prefix) =>
@@ -29,7 +30,7 @@ const isCents = (n) => Number.isSafeInteger(n) && Math.abs(n) <= MAX_CENTS;
 // ---------- Looking things up ----------
 
 export const getEnvelope = (state, id) =>
-  state.envelopes.find((e) => e.id === id) ?? fail('That envelope no longer exists.');
+  state.envelopes.find((e) => e.id === id) ?? fail(no.noEnvelope);
 export const activeEnvelopes = (state) => state.envelopes.filter((e) => !e.archived);
 
 /** Newest first. Entries on the same date keep the order they were made in. */
@@ -48,8 +49,8 @@ export const balanceOn = (state, envelopeId, date) =>
 
 export function addEntry(state, { envelopeId, amountCents, date, type, note = '', source, place, parts, ...extra }) {
   const envelope = getEnvelope(state, envelopeId);
-  if (!isCents(amountCents)) fail('That amount is not valid.');
-  if (!isDate(date)) fail('Pick a valid date.');
+  if (!isCents(amountCents)) fail(no.amount);
+  if (!isDate(date)) fail(t.errors.date);
   const entry = {
     id: newId('h'), date, envelopeId, amountCents, type, note: note.trim(), source,
     edited: false, createdAt: new Date().toISOString(), ...extra,
@@ -60,10 +61,10 @@ export function addEntry(state, { envelopeId, amountCents, date, type, note = ''
   return entry;
 }
 
-const needPositive = (cents) => (Number.isSafeInteger(cents) && cents > 0) || fail('Enter an amount above $0.00.');
+const needPositive = (cents) => (Number.isSafeInteger(cents) && cents > 0) || fail(t.errors.positive);
 const notFuture = (date, today) => {
-  if (!isDate(date)) fail('Pick a valid date.');
-  if (date > today) fail('The date can’t be in the future.');
+  if (!isDate(date)) fail(t.errors.date);
+  if (date > today) fail(t.errors.future);
 };
 
 export function deposit(state, { envelopeId, amountCents, date, note = '', today, place }) {
@@ -126,14 +127,14 @@ export function defaultPurchaseEnvelope(state) {
   return last ?? (usable(main) ? main : active[0]?.id ?? null);
 }
 
-const needActive = (state, id) => activeEnvelopes(state).some((e) => e.id === id) || fail('Choose which envelope it comes out of.');
+const needActive = (state, id) => activeEnvelopes(state).some((e) => e.id === id) || fail(t.errors.source);
 
 export function addPurchase(state, { envelopeId = defaultPurchaseEnvelope(state), amountCents, date, note = '', categoryId, today, place }) {
   needPositive(amountCents);
   notFuture(date, today);
   needActive(state, envelopeId);
-  if (!note.trim()) fail('Add a short note about what it went toward.');
-  if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
+  if (!note.trim()) fail(no.whatFor);
+  if (!state.categories.some((c) => c.id === categoryId)) fail(no.category);
   return addEntry(state, {
     envelopeId, amountCents: -amountCents, date,
     type: 'purchase', note, source: 'spending log', categoryId, place,
@@ -158,19 +159,19 @@ export function transfer(state, { fromId, toId, amountCents, date, note = '', to
 
 function checkMove(state, fromId, toId) {
   const open = (id) => activeEnvelopes(state).some((e) => e.id === id);
-  if (!open(fromId) || !open(toId)) fail('Choose both envelopes.');
-  if (fromId === toId) fail('Choose two different envelopes.');
+  if (!open(fromId) || !open(toId)) fail(no.bothEnvelopes);
+  if (fromId === toId) fail(no.sameEnvelope);
 }
 
 function needReason(state, envelopeId, note) {
   const { name, withdrawalNeeds } = getEnvelope(state, envelopeId);
-  if (withdrawalNeeds && !note.trim()) fail(`Taking money out of ${name} needs a ${withdrawalNeeds}.`);
+  if (withdrawalNeeds && !note.trim()) fail(no.needs[withdrawalNeeds](name));
 }
 
 // ---------- Changing, deleting and bringing back entries ----------
 // Every change keeps what the entry said before in `edits`. Deleting keeps the entry in history at $0.00.
 
-const findEntry = (state, id) => state.history.find((h) => h.id === id) ?? fail('That entry no longer exists.');
+const findEntry = (state, id) => state.history.find((h) => h.id === id) ?? fail(t.errors.noEntry);
 
 /** Debt payments and borrowed cash change only through debts.js, and plan payments only through plans.js. */
 function refuseLinked(state, entry) {
@@ -186,7 +187,7 @@ const partsOf = (state, entry) => (isMove(entry) ? state.history.filter((h) => h
 export function readMove(state, entry) {
   const cents = (h) => (h.voided ? h.edits?.at(-1)?.amountCents ?? 0 : h.amountCents);
   const [out, into] = partsOf(state, entry).sort((a, b) => cents(a) - cents(b));
-  if (!into || cents(out) >= 0 || cents(out) + cents(into) !== 0) fail('That move is incomplete, so it can’t be changed.');
+  if (!into || cents(out) >= 0 || cents(out) + cents(into) !== 0) fail(no.halfMove);
   return { out, into, amountCents: cents(into) };
 }
 
@@ -197,7 +198,7 @@ export function change(state, entry, next, at, parts) {
   const after = getEnvelope(state, next.envelopeId ?? entry.envelopeId);
   const moves = before !== after || next.amountCents !== entry.amountCents;
   const hidden = moves && [before, after].find((e) => e.archived);
-  if (hidden) fail(`Bring ${hidden.name} back in Settings first, so its money stays in view.`);
+  if (hidden) fail(no.archivedMoney(hidden.name));
   const { amountCents, date, note, categoryId, envelopeId, voided, place, hand, bank } = entry;
   entry.edits = [...(entry.edits ?? []), { at, amountCents, date, note, categoryId, envelopeId, ...(voided ? { voided } : {}), ...(hand === undefined ? {} : { place, hand, bank }) }];
   before.balanceCents -= amountCents;
@@ -211,10 +212,10 @@ export const canChangeEnvelope = (entry) => ['purchase', 'deposit', 'withdrawal'
 
 export function editEntry(state, entryId, { amountCents, date, note, categoryId, envelopeId, today, place }) {
   const entry = findEntry(state, entryId);
-  if (entry.voided) fail('A deleted entry can’t be edited. Bring it back first.');
+  if (entry.voided) fail(t.errors.editDeleted);
   if (tabEntryOf(state, entry)) fail(t.errors.together);
   refuseLinked(state, entry);
-  if (isMove(entry)) fail('Both halves of a move change together.');
+  if (isMove(entry)) fail(no.moveTogether);
   needPositive(amountCents);
   notFuture(date, today);
   const next = { amountCents: entry.amountCents < 0 ? -amountCents : amountCents, date, note: note.trim(), ...(place ? { place } : {}) };
@@ -223,8 +224,8 @@ export function editEntry(state, entryId, { amountCents, date, note, categoryId,
     if (next.envelopeId !== entry.envelopeId) needActive(state, next.envelopeId);
   }
   if (entry.type === 'purchase') {
-    if (!note.trim()) fail('This entry needs a note.');
-    if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
+    if (!note.trim()) fail(no.needsNote);
+    if (!state.categories.some((c) => c.id === categoryId)) fail(no.category);
     next.categoryId = categoryId;
   }
   if (entry.type === 'withdrawal') needReason(state, next.envelopeId, note);
@@ -235,7 +236,7 @@ export function editEntry(state, entryId, { amountCents, date, note, categoryId,
 /** Changes both halves of a transfer or leftover move. A leftover keeps its date, because it belongs to that period. */
 export function editMove(state, entryId, { amountCents, date, note, fromId, toId, today, place }) {
   const entry = findEntry(state, entryId);
-  if (entry.voided) fail('A deleted move can’t be edited. Bring it back first.');
+  if (entry.voided) fail(no.moveDeleted);
   const { out, into } = readMove(state, entry);
   needPositive(amountCents);
   if (fromId !== out.envelopeId || toId !== into.envelopeId) checkMove(state, fromId, toId);
@@ -278,7 +279,7 @@ export function undoChange(state, entryId) {
   const at = new Date().toISOString();
   for (const h of changed) {
     const was = h.edits?.at(-1);
-    if (!was || !isCents(was.amountCents) || !isDate(was.date)) fail('There is no earlier version to go back to.');
+    if (!was || !isCents(was.amountCents) || !isDate(was.date)) fail(t.errors.noEarlier);
     change(state, h, {
       amountCents: was.amountCents, date: was.date, note: was.note, envelopeId: was.envelopeId ?? h.envelopeId, voided: was.voided,
       ...(was.categoryId ? { categoryId: was.categoryId } : {}), ...(was.place ? { place: was.place } : {}),
@@ -315,17 +316,17 @@ export function leavingProtected(before, after) {
 
 /** Adds a one-tap purchase (no id) or changes one. */
 export function saveQuickAdd(state, id, { name, amountCents, envelopeId, categoryId, note = '' }) {
-  if (!name.trim()) fail('Give the button a name.');
+  if (!name.trim()) fail(no.buttonName);
   needPositive(amountCents);
   needActive(state, envelopeId);
-  if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
+  if (!state.categories.some((c) => c.id === categoryId)) fail(no.category);
   const item = id ? findQuickAdd(state, id) : { id: newId('quick') };
   Object.assign(item, { name: name.trim(), amountCents, envelopeId, categoryId, note: note.trim() });
   if (!id) state.quickAdds.push(item);
   return item;
 }
 
-export const findQuickAdd = (state, id) => state.quickAdds.find((q) => q.id === id) ?? fail('That button no longer exists.');
+export const findQuickAdd = (state, id) => state.quickAdds.find((q) => q.id === id) ?? fail(no.noButton);
 /** Buttons whose envelope is archived wait in Settings until another one is chosen. */
 export const readyQuickAdds = (state) => state.quickAdds.filter((q) => !getEnvelope(state, q.envelopeId).archived);
 
@@ -360,7 +361,7 @@ export function leftToSpend(state) {
 }
 
 export function setCounted(state, ids) {
-  if (!ids.length) fail('Choose at least one envelope.');
+  if (!ids.length) fail(no.oneCounted);
   activeEnvelopes(state).forEach((e) => { e.countsTowardSpendable = ids.includes(e.id); });
 }
 
@@ -383,7 +384,7 @@ export function canAfford(state, envelopeId, cents) {
  */
 export function previewPayday(state, { payCents, date, askCents = {}, shortIds = [] }) {
   needPositive(payCents);
-  if (!isDate(date)) fail('Pick a valid date.');
+  if (!isDate(date)) fail(t.errors.date);
   const envelopes = activeEnvelopes(state);
   const added = {};
   const steps = [];
@@ -400,19 +401,19 @@ export function previewPayday(state, { payCents, date, askCents = {}, shortIds =
     const over = wanted - own;
     const overflowTo = envelopes.find((e) => e.id === env.rule.overflowToId);
     const parts = [];
-    if (own > 0) parts.push({ envelopeId: env.id, amountCents: own, note: 'Payday' });
+    if (own > 0) parts.push({ envelopeId: env.id, amountCents: own, note: t.notes.payday });
     if (over > 0 && overflowTo) {
-      parts.push({ envelopeId: overflowTo.id, amountCents: over, note: `Payday, ${env.name} is full` });
+      parts.push({ envelopeId: overflowTo.id, amountCents: over, note: t.notes.paydayFull(env.name) });
     }
     parts.forEach((p) => { added[p.envelopeId] = (added[p.envelopeId] ?? 0) + p.amountCents; });
     steps.push({ envelopeId: env.id, parts });
   }
   for (const env of envelopes.filter((e) => e.rule?.type === 'ask')) {
     const amountCents = askCents[env.id] ?? 0;
-    if (!isCents(amountCents) || amountCents < 0) fail(`Enter a valid amount for ${env.name}.`);
+    if (!isCents(amountCents) || amountCents < 0) fail(no.amountFor(env.name));
     steps.push({
       envelopeId: env.id,
-      parts: amountCents ? [{ envelopeId: env.id, amountCents, note: 'Payday, amount I chose' }] : [],
+      parts: amountCents ? [{ envelopeId: env.id, amountCents, note: t.notes.paydayAsked }] : [],
     });
   }
 
@@ -435,7 +436,7 @@ export function previewPayday(state, { payCents, date, askCents = {}, shortIds =
   const leftoverCents = Math.max(0, payCents - lines.reduce((sum, l) => sum + l.amountCents, 0));
   const catchAll = envelopes.find((e) => e.rule?.type === 'remainder');
   if (leftoverCents && catchAll) {
-    lines.push({ envelopeId: catchAll.id, amountCents: leftoverCents, note: 'Payday, everything left' });
+    lines.push({ envelopeId: catchAll.id, amountCents: leftoverCents, note: t.notes.paydayRest });
   }
   return {
     lines, choices, wantedCents, shortfallCents,
@@ -448,8 +449,8 @@ export function previewPayday(state, { payCents, date, askCents = {}, shortIds =
 export function savePayday(state, input) {
   notFuture(input.date, input.today);
   const plan = previewPayday(state, input);
-  if (plan.shortfallCents) fail('This check is too small for every rule. Choose which envelope gets less.');
-  if (plan.unassignedCents) fail('No envelope is set to receive what’s left over. Choose one in Settings.');
+  if (plan.shortfallCents) fail(no.checkTooSmall);
+  if (plan.unassignedCents) fail(no.nowhere);
   const lines = plan.lines.filter((l) => l.amountCents > 0);
   if (lines.reduce((sum, l) => sum + l.amountCents, 0) !== input.payCents) {
     throw new Error('Payday split does not add up to the paycheck');
@@ -509,12 +510,12 @@ function startAfterToday(payout, today) {
 
 /** Adds a payout (no id) or changes one. */
 export function savePayout(state, id, { name, amountCents, dayOfMonth, envelopeId }, today) {
-  if (!name.trim()) fail('Give the payout a name.');
-  if (!isCents(amountCents) || amountCents < 0) fail('That amount is not valid.');
-  if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) fail('Pick a day from 1 to 31.');
-  if (!activeEnvelopes(state).some((e) => e.id === envelopeId)) fail('Choose which envelope it comes out of.');
+  if (!name.trim()) fail(no.payoutName);
+  if (!isCents(amountCents) || amountCents < 0) fail(no.amount);
+  if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) fail(no.dayOfMonth);
+  if (!activeEnvelopes(state).some((e) => e.id === envelopeId)) fail(t.errors.source);
   const payout = id
-    ? state.scheduledPayouts.find((p) => p.id === id) ?? fail('That payout no longer exists.')
+    ? state.scheduledPayouts.find((p) => p.id === id) ?? fail(no.noPayout)
     : { id: newId('payout'), lastAppliedMonth: previousMonth(monthOf(today)) };
   Object.assign(payout, { name: name.trim(), amountCents, dayOfMonth, envelopeId });
   startAfterToday(payout, today);
@@ -561,7 +562,7 @@ export function setFeature(state, name, on, today) {
 }
 
 export const newCushion = () => ({
-  id: newId('env'), name: 'Money Cushion', icon: '🛟', color: '#b48cff', targetCents: null, countsTowardSpendable: false,
+  id: newId('env'), name: t.setup.names.cushion, icon: '🛟', color: '#b48cff', targetCents: null, countsTowardSpendable: false,
   withdrawalNeeds: 'reason', rule: { type: 'ask' }, cushion: true, balanceCents: 0, archived: false,
 });
 
@@ -590,7 +591,7 @@ export function setReset(state, { mode, amountCents }) {
 
 export function setLeftoverTo(state, to, today) {
   const { reset } = state.settings;
-  if (!['ask', 'leave'].includes(to) && !activeEnvelopes(state).some((e) => e.id === to)) fail('That envelope no longer exists.');
+  if (!['ask', 'leave'].includes(to) && !activeEnvelopes(state).some((e) => e.id === to)) fail(no.noEnvelope);
   if (reset.to === 'leave' && to !== 'leave') startReset(state, today);
   reset.to = to;
 }
@@ -625,16 +626,16 @@ export function pendingLeftover(state, today) {
 
 /** Answers the finished period. 0 leaves the money where it is. */
 export function settleLeftover(state, amountCents, today, chosenId = null) {
-  const pending = pendingLeftover(state, today) ?? fail('That is already taken care of.');
+  const pending = pendingLeftover(state, today) ?? fail(no.leftoverDone);
   const toId = chosenId || pending.toId;
-  if (!isCents(amountCents) || amountCents < 0) fail('That amount is not valid.');
-  if (amountCents > pending.leftoverCents) fail('That is more than what was left over.');
-  if (amountCents && !leftoverChoices(state).some((e) => e.id === toId)) fail('Choose which envelope it goes to.');
+  if (!isCents(amountCents) || amountCents < 0) fail(no.amount);
+  if (amountCents > pending.leftoverCents) fail(no.leftoverTooMuch);
+  if (amountCents && !leftoverChoices(state).some((e) => e.id === toId)) fail(no.leftoverTo);
   startReset(state, today);
   if (!amountCents) return null;
   const groupId = newId('week');
   const move = (envelopeId, cents, out) => addEntry(state, {
-    envelopeId, amountCents: cents, date: pending.period.end, type: 'leftover', note: 'Weekly leftover', source: 'weekly reset', groupId,
+    envelopeId, amountCents: cents, date: pending.period.end, type: 'leftover', note: t.notes.leftover, source: 'weekly reset', groupId,
     place: out?.place, parts: out && mirrored(out),
   });
   move(toId, amountCents, move(pending.fromId, -amountCents));
@@ -647,7 +648,7 @@ export const lastLeftover = (state, today) => state.history.find((h) => h.type =
 
 export function checkSchedule(schedule) {
   if (isSchedule(schedule)) return;
-  fail(schedule.frequency === 'biweekly' ? 'Pick a date to count the two weeks from.' : 'Pick days from 1 to 31. Twice a month needs two different days.');
+  fail(schedule.frequency === 'biweekly' ? no.anchor : no.days);
 }
 
 export function setPaySchedule(state, schedule, today) {
@@ -688,25 +689,25 @@ const lookIsValid = (a) => typeof a?.theme === 'string' && Object.hasOwn(MODES, 
 /** Changes how the app looks. Money is never touched. */
 export function setLook(state, changes) {
   const next = { ...state.settings.appearance, ...changes };
-  if (!lookIsValid(next)) fail('That look is not available.');
+  if (!lookIsValid(next)) fail(t.lookPage.errors.unavailable);
   state.settings.appearance = next;
 }
 
 function checkEnvelope(state, env) {
-  if (!env.name.trim()) fail('Give the envelope a name.');
-  if (!COLOR.test(env.color)) fail('Pick a color.');
-  if (!env.icon.trim()) fail('Pick an icon.');
-  if (env.targetCents !== null && !(isCents(env.targetCents) && env.targetCents > 0)) fail('The target must be above $0.00.');
+  if (!env.name.trim()) fail(no.envelopeName);
+  if (!COLOR.test(env.color)) fail(no.color);
+  if (!env.icon.trim()) fail(no.icon);
+  if (env.targetCents !== null && !(isCents(env.targetCents) && env.targetCents > 0)) fail(no.target);
   const { rule } = env;
   if (!rule) return;
   if (rule.type === 'fixed') {
-    if (!isCents(rule.amountCents) || rule.amountCents < 0) fail('Enter the amount to add each payday.');
-    if (rule.capAtTarget && env.targetCents === null) fail('Set a target before stopping at it.');
-    if (rule.overflowToId === env.id) fail('Extra money has to go to a different envelope.');
+    if (!isCents(rule.amountCents) || rule.amountCents < 0) fail(no.ruleAmount);
+    if (rule.capAtTarget && env.targetCents === null) fail(no.stopWithoutTarget);
+    if (rule.overflowToId === env.id) fail(no.overflowSelf);
   }
   if (rule.type === 'remainder') {
     const other = activeEnvelopes(state).find((e) => e.id !== env.id && e.rule?.type === 'remainder');
-    if (other) fail(`${other.name} already gets everything left over. Change its payday rule first.`);
+    if (other) fail(no.oneRemainder(other.name));
   }
 }
 
@@ -742,13 +743,13 @@ export function moveEnvelope(state, id, direction) {
 export function archiveEnvelope(state, id) {
   const env = getEnvelope(state, id);
   refuseIfLent(state, env);
-  if (env.balanceCents !== 0) fail('Bring the balance to $0.00 before archiving, so no money disappears from view.');
-  if (state.settings.spendingEnvelopeId === id) fail('This is your main spending envelope. Choose another one in Settings first.');
+  if (env.balanceCents !== 0) fail(no.archiveBalance);
+  if (state.settings.spendingEnvelopeId === id) fail(no.archiveMain);
   const { payday, payouts } = state.settings.features;
-  if (payday && env.rule?.type === 'remainder') fail('This envelope gets everything left over on payday. Change its payday rule first.');
-  if (payouts && state.scheduledPayouts.some((p) => p.envelopeId === id)) fail('A recurring payout comes out of this envelope. Move or delete the payout first.');
+  if (payday && env.rule?.type === 'remainder') fail(no.archiveRemainder);
+  if (payouts && state.scheduledPayouts.some((p) => p.envelopeId === id)) fail(no.archivePayout);
   const feeder = payday && activeEnvelopes(state).find((e) => e.rule?.overflowToId === id);
-  if (feeder) fail(`${feeder.name} sends its extra money here. Change its payday rule first.`);
+  if (feeder) fail(no.archiveFeeder(feeder.name));
   env.archived = true;
 }
 
@@ -783,12 +784,12 @@ export const LOCK_AFTER = ['now', 'old', 5, 60, 1440];
 const everyIsValid = (days) => days === null || (Number.isInteger(days) && days >= 1 && days <= 365);
 
 export function setLockAfter(state, value) {
-  if (!LOCK_AFTER.includes(value)) fail('That choice is not available.');
+  if (!LOCK_AFTER.includes(value)) fail(no.choice);
   state.settings.lockAfter = value;
 }
 
 export function setBackupEvery(state, days) {
-  if (!everyIsValid(days)) fail('That choice is not available.');
+  if (!everyIsValid(days)) fail(no.choice);
   state.settings.backupEvery = days;
 }
 
@@ -816,7 +817,7 @@ export function openSaved(text) {
   try {
     saved = JSON.parse(text);
     if (saved.schemaVersion === SCHEMA_VERSION) return saved;
-    if (saved.schemaVersion > SCHEMA_VERSION) throw new BudgetError('Your data was saved by a newer version of the app. Close the app fully and open it again to get the newest version.');
+    if (saved.schemaVersion > SCHEMA_VERSION) throw new BudgetError(t.trouble.newer);
     const next = upgrade(structuredClone(saved));
     checkState(next);
     const facts = (s) => JSON.stringify([s.history, s.categories, s.scheduledPayouts, s.isSample, s.settings.spendingEnvelopeId, s.people ?? [], s.tabEntries ?? [], s.debts ?? [], s.plans ?? [],
@@ -825,24 +826,24 @@ export function openSaved(text) {
     return next;
   } catch (error) {
     if (!(error instanceof BudgetError)) console.error(error);
-    throw new UpdateError(error instanceof BudgetError ? error.message : 'This version of the app couldn’t update your saved data.');
+    throw new UpdateError(error instanceof BudgetError ? error.message : t.trouble.noUpdate);
   }
 }
 
 /** Turns decrypted text back into data and refuses anything damaged, so it can't replace good data. */
 export function readState(text) {
   let s;
-  try { s = JSON.parse(text); } catch { fail('That backup is damaged and was not loaded.'); }
+  try { s = JSON.parse(text); } catch { fail(t.backups.errors.damaged); }
   try { s = upgrade(s); checkState(s); } catch (e) {
     if (e instanceof BudgetError) throw e;
-    fail(`That backup is damaged and was not loaded (${e.message}).`);
+    fail(t.backups.errors.damagedWhy(e.message));
   }
   return s;
 }
 
 /** Brings data saved by an older version up to date. Amounts and history are not touched. */
 export function upgrade(s) {
-  if (s?.schemaVersion > SCHEMA_VERSION) fail('This data came from a newer version of the app. Update the app first.');
+  if (s?.schemaVersion > SCHEMA_VERSION) fail(t.backups.errors.newer);
   if (s?.schemaVersion === 1) s = from1to2(s);
   if (s?.schemaVersion === 2) s = from2to3(s);
   if (s?.schemaVersion === 3) s = from3to4(s);

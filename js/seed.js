@@ -1,7 +1,10 @@
 // What a new budget starts with. Nobody's real amounts belong here: they are typed on the phone during setup.
 
 import { BudgetError, QUICK_AMOUNTS, SCHEMA_VERSION, newCushion, newId, savePayout, startReset } from './engine.js';
+import { t } from './text.js';
 import { defaultLook } from './theme.js';
+
+const { names, presets, categories: kinds } = t.setup;
 
 export const COLORS = ['#5b9dff', '#35c08a', '#f2a03d', '#b48cff', '#ff7a6b', '#3fc4d6', '#f06fae', '#c3cf4a', '#a8b0bd', '#e0b15c'];
 export const ICONS = ['💼', '🌱', '🏠', '🛟', '⚡️', '🎯', '🚗', '🎮', '🎁', '✈️', '🎓', '🩺', '🐶', '👕', '📱', '🍔', '🏋️', '💡', '🧾', '⭐️', '⛽️', '🎉', '🚨'];
@@ -10,28 +13,28 @@ const spendable = { countsTowardSpendable: true };
 
 /** Envelopes offered during setup. All are optional, and all start at $0.00. */
 export const SUGGESTED = {
-  savings: { name: 'Savings', icon: '🌱', color: COLORS[1] },
-  spending: { name: 'Spending Power', icon: '⚡️', color: COLORS[4], ...spendable },
-  business: { name: 'Business Money', icon: '💼', color: COLORS[0], withdrawalNeeds: 'note' },
-  cushion: { name: 'Money Cushion', icon: '🛟', color: COLORS[3] },
-  bills: { name: 'Bills', icon: '🧾', color: COLORS[2] },
-  gas: { name: 'Gas', icon: '⛽️', color: COLORS[8], ...spendable },
-  food: { name: 'Food', icon: '🍔', color: COLORS[9], ...spendable },
-  fun: { name: 'Fun', icon: '🎉', color: COLORS[6], ...spendable },
-  emergency: { name: 'Emergency', icon: '🚨', color: COLORS[5] },
+  savings: { name: names.savings, icon: '🌱', color: COLORS[1] },
+  spending: { name: names.spending, icon: '⚡️', color: COLORS[4], ...spendable },
+  business: { name: names.business, icon: '💼', color: COLORS[0], withdrawalNeeds: 'note' },
+  cushion: { name: names.cushion, icon: '🛟', color: COLORS[3] },
+  bills: { name: names.bills, icon: '🧾', color: COLORS[2] },
+  gas: { name: names.gas, icon: '⛽️', color: COLORS[8], ...spendable },
+  food: { name: names.food, icon: '🍔', color: COLORS[9], ...spendable },
+  fun: { name: names.fun, icon: '🎉', color: COLORS[6], ...spendable },
+  emergency: { name: names.emergency, icon: '🚨', color: COLORS[5] },
 };
 
 /** One-tap starting points. They only fill in the setup form, and everything can be changed afterwards. */
 export const PRESETS = {
-  empty: { title: 'Start empty', envelopes: [], features: [] },
-  simple: { title: 'Simple starter', envelopes: ['savings', 'spending'], features: [] },
+  empty: { title: presets.empty, envelopes: [], features: [] },
+  simple: { title: presets.simple, envelopes: ['savings', 'spending'], features: [] },
   full: {
-    title: 'Full example',
+    title: presets.full,
     envelopes: ['savings', 'spending', 'business', 'cushion', 'bills'],
     features: ['payday', 'payouts', 'weekly', 'reset'],
     overflowKey: 'business',
     resetTo: 'cushion',
-    payoutName: 'Rent',
+    payoutName: t.setup.examplePayout,
   },
 };
 
@@ -47,10 +50,10 @@ export function newBudget(today, {
   envelopes: picked = [], features = [], leftoverKey = 'spending', overflowKey = '', payout = null,
   paySchedule = { frequency: 'weekly', weekday: 5 }, weekStartsOn = 0, reset = {},
 } = {}) {
-  if (!picked.length) throw new BudgetError('Pick at least one envelope, or add your own.');
+  if (!picked.length) throw new BudgetError(t.setup.errors.none);
   const ids = Object.fromEntries(picked.map(({ key }) => [key, SUGGESTED[key] ? `env-${key}` : newId('env')]));
   const envelopes = picked.map(({ key, payCents = 0, stopCents = 0, targetCents = 0, name, color }) => {
-    if (SUGGESTED[key] === undefined && !name?.trim()) throw new BudgetError('Give the envelope a name.');
+    if (SUGGESTED[key] === undefined && !name?.trim()) throw new BudgetError(t.refused.envelopeName);
     const base = key === 'cushion' ? newCushion() : {
       icon: '⭐️', countsTowardSpendable: false, withdrawalNeeds: null, rule: null,
       ...(SUGGESTED[key] ?? { name: name.trim(), color }), balanceCents: 0, archived: false,
@@ -68,11 +71,11 @@ export function newBudget(today, {
     envelopes,
     scheduledPayouts: [],
     categories: [
-      { id: 'cat-food', name: 'Food', color: COLORS[2] },
-      { id: 'cat-gas', name: 'Gas', color: COLORS[0] },
-      { id: 'cat-gaming', name: 'Gaming', color: COLORS[3] },
-      { id: 'cat-fun', name: 'Fun', color: COLORS[6] },
-      { id: 'cat-other', name: 'Other', color: COLORS[8] },
+      { id: 'cat-food', name: kinds.food, color: COLORS[2] },
+      { id: 'cat-gas', name: kinds.gas, color: COLORS[0] },
+      { id: 'cat-gaming', name: kinds.gaming, color: COLORS[3] },
+      { id: 'cat-fun', name: kinds.fun, color: COLORS[6] },
+      { id: 'cat-other', name: kinds.other, color: COLORS[8] },
     ].map((c) => ({ ...c, archived: false })),
     quickAdds: [],
     history: [],

@@ -4,6 +4,9 @@
 // AES-GCM scrambles the data and also detects a wrong key or any tampering.
 
 import { BudgetError } from './engine.js';
+import { t } from './text.js';
+
+const say = t.lock.errors;
 
 export const ITERATIONS = 1_000_000; // makes every guess slow
 const SALT_BYTES = 16;
@@ -25,15 +28,15 @@ const EASY_PINS = ['2580', '0852', '1004', '2468', '1357', '1379', '13579', '246
 export function passcodeProblem(passcode, level = 'strong') {
   const chars = [...passcode];
   const short = level === 'short';
-  if (short && !/^\d{4,6}$/.test(passcode)) return 'Use 4 to 6 digits.';
-  if (!short && chars.length < 6) return 'Use at least 6 characters.';
-  if (!short && chars.length > MAX_PASSCODE) return `Use at most ${MAX_PASSCODE} characters.`;
-  if (!passcode.trim()) return 'Use more than just spaces.';
+  if (short && !/^\d{4,6}$/.test(passcode)) return say.digits;
+  if (!short && chars.length < 6) return say.short;
+  if (!short && chars.length > MAX_PASSCODE) return say.long(MAX_PASSCODE);
+  if (!passcode.trim()) return say.spaces;
   const steps = new Set(chars.slice(1).map((c, i) => c.codePointAt(0) - chars[i].codePointAt(0)));
   const inARow = steps.size === 1 && [0, 1, -1].includes([...steps][0]);
   const repeats = short && /^(\d{1,3})\1+$|^(\d)\2(\d)\3$/.test(passcode);
   if (inARow || repeats || (short ? EASY_PINS.includes(passcode) : EASY.test(passcode))) {
-    return `That one is too easy to guess. Avoid ones like ${short ? '0000, 1234 or 1212' : '111111, 123456 or “password”'}.`;
+    return short ? say.easyDigits : say.easy;
   }
   return null;
 }
@@ -89,7 +92,7 @@ export async function openWithKey(box, { key }) {
       { name: 'AES-GCM', iv: toBytes(box.iv), additionalData: header(box) }, key, toBytes(box.data));
     return new TextDecoder().decode(plain);
   } catch {
-    throw new BudgetError('Wrong passcode.');
+    throw new BudgetError(say.wrong);
   }
 }
 
@@ -102,7 +105,7 @@ export async function openWithPasscode(box, passcode) {
 
 /** Checks that a file really is an encrypted backup before asking for its passcode. */
 export function readBox(text) {
-  const no = () => { throw new BudgetError('That file isn’t an encrypted Budget backup.'); };
+  const no = () => { throw new BudgetError(t.backups.errors.notBackup); };
   let b;
   try { b = JSON.parse(text); } catch { no(); }
   if (b?.app !== 'budget-app' || b.version !== 1) no();

@@ -2,11 +2,12 @@
 // camera and date details hidden in the original file are not in the copy. The original is never saved.
 
 import { BudgetError } from './engine.js';
+import { t } from './text.js';
 
 export const MAX_SIDE = 1600;            // pixels, on the longer side
 export const MAX_BYTES = 600 * 1024;     // of the saved copy
 export const MAX_FILE = 40 * 1024 * 1024; // of the original
-const UNREADABLE = 'This device can’t open that picture. Try a JPEG or PNG.';
+const say = t.lookPage.errors;
 
 /** Shrinks a size to fit, keeping its shape. Small pictures stay as they are. */
 export function fitWithin(width, height, max = MAX_SIDE) {
@@ -16,9 +17,9 @@ export function fitWithin(width, height, max = MAX_SIDE) {
 
 /** Refuses files that are clearly not usable, before opening them. */
 export function checkPhotoFile({ size, type }) {
-  if (type && !type.startsWith('image/')) throw new BudgetError('Choose a picture.');
-  if (type === 'image/svg+xml') throw new BudgetError(UNREADABLE);
-  if (size > MAX_FILE) throw new BudgetError('That picture is too big. Choose one under 40 MB.');
+  if (type && !type.startsWith('image/')) throw new BudgetError(say.notPicture);
+  if (type === 'image/svg+xml') throw new BudgetError(say.unreadable);
+  if (size > MAX_FILE) throw new BudgetError(say.tooBig);
 }
 
 /** A saved photo is JPEG data written as text. Anything else in a backup is refused. */
@@ -44,8 +45,8 @@ export async function shrinkPhoto(file) {
   try {
     const img = new Image();
     img.src = url;
-    try { await img.decode(); } catch { throw new BudgetError(UNREADABLE); }
-    if (!img.naturalWidth || !img.naturalHeight) throw new BudgetError(UNREADABLE);
+    try { await img.decode(); } catch { throw new BudgetError(say.unreadable); }
+    if (!img.naturalWidth || !img.naturalHeight) throw new BudgetError(say.unreadable);
     for (let side = MAX_SIDE; side >= 400; side = Math.round(side * 0.8)) {
       Object.assign(canvas, fitWithin(img.naturalWidth, img.naturalHeight, side));
       const pen = canvas.getContext('2d');
@@ -57,7 +58,7 @@ export async function shrinkPhoto(file) {
         if (blob?.type === 'image/jpeg' && blob.size <= MAX_BYTES) return await toText(blob);
       }
     }
-    throw new BudgetError(UNREADABLE);
+    throw new BudgetError(say.unreadable);
   } finally {
     canvas.width = canvas.height = 0; // iPhones are slow to give canvas memory back
     URL.revokeObjectURL(url);

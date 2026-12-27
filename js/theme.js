@@ -1,29 +1,32 @@
 // Colors for the open budget. Pure functions, so tests can check that text stays readable for every choice.
 // Text is never placed straight on a photo or on a clashing color: `backed` puts a solid panel behind it instead.
 
+import { t } from './text.js';
+
 export const MAX_DIM = 80;
+const names = t.lookPage.themes;
 
 /** How the app looks until someone changes it. Also what "Reset to default" goes back to. */
 export const defaultLook = () => ({
   theme: 'midnight', mode: 'dark', background: null, accent: null, photo: false, dim: 30, backupPhoto: false,
 });
 
-export const MODES = { dark: 'Dark', light: 'Light', auto: 'Match device' };
+export const MODES = t.lookPage.modes;
 
 // Each theme fades from `bg` to `to`.
 export const THEMES = {
-  midnight: { name: 'Midnight',
+  midnight: { name: names.midnight,
     dark: { bg: '#12141c', to: '#12141c', accent: '#f3e6cd', card: '#1c1f2a', raised: '#282c3a', line: '#343949' },
     light: { bg: '#f5f2ea', to: '#f5f2ea', accent: '#7a5618' } },
-  ocean: { name: 'Ocean',
+  ocean: { name: names.ocean,
     dark: { bg: '#0b1826', to: '#12394a', accent: '#8adcec' }, light: { bg: '#eef6fc', to: '#d3eaf2', accent: '#0a5f79' } },
-  forest: { name: 'Forest',
+  forest: { name: names.forest,
     dark: { bg: '#0f1a14', to: '#1c3a2a', accent: '#bfe6ab' }, light: { bg: '#f1f7ef', to: '#d9ebd6', accent: '#2a6135' } },
-  sunset: { name: 'Sunset',
+  sunset: { name: names.sunset,
     dark: { bg: '#24121e', to: '#4a2322', accent: '#ffc391' }, light: { bg: '#fff3ea', to: '#fbdad4', accent: '#99361a' } },
-  lavender: { name: 'Lavender',
+  lavender: { name: names.lavender,
     dark: { bg: '#181430', to: '#332450', accent: '#d6c7ff' }, light: { bg: '#f7f3ff', to: '#e4daf9', accent: '#5b3cab' } },
-  graphite: { name: 'Graphite',
+  graphite: { name: names.graphite,
     dark: { bg: '#141414', to: '#2a2a2a', accent: '#e8e8e8' }, light: { bg: '#f6f6f6', to: '#e2e2e2', accent: '#333333' } },
 };
 

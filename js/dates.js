@@ -1,5 +1,8 @@
 // Dates are "YYYY-MM-DD" text in the phone's own time zone. They sort and compare as text.
 
+import { t } from './text.js';
+
+const say = t.dates;
 const pad = (n) => String(n).padStart(2, '0');
 const DAY_MS = 86_400_000;
 const toUTC = (iso) => {
@@ -8,8 +11,7 @@ const toUTC = (iso) => {
 };
 const fromUTC = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const WEEKDAYS = say.weekdays;
 
 export const todayISO = (now = new Date()) =>
   `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -50,23 +52,26 @@ export function weekOf(iso, startsOn) {
 export const nextWeekday = (iso, day) => addDays(iso, (day - weekday(iso) + 7) % 7);
 
 export function showDate(iso, today = todayISO()) {
-  if (iso === today) return 'Today';
-  if (iso === addDays(today, -1)) return 'Yesterday';
+  if (iso === today) return say.today;
+  if (iso === addDays(today, -1)) return say.yesterday;
   const [y, m, d] = iso.split('-').map(Number);
-  const base = `${WEEKDAYS[weekday(iso)].slice(0, 3)}, ${MONTHS[m - 1]} ${d}`;
-  return iso.slice(0, 4) === today.slice(0, 4) ? base : `${base}, ${y}`;
+  const [day, month] = [say.weekdaysShort[weekday(iso)], say.months[m - 1]];
+  return iso.slice(0, 4) === today.slice(0, 4) ? say.day(day, month, d) : say.dayAndYear(day, month, d, y);
 }
 
 export function shortDate(iso) {
   const [, m, d] = iso.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${d}`;
+  return say.short(say.months[m - 1], d);
 }
 
 /** "2026-12" -> "Dec 2026" */
-export const monthName = (month) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+export const monthName = (month) => say.month(say.months[Number(month.slice(5, 7)) - 1], month.slice(0, 4));
 
 /** "Dec 25, 2026", for anything read on another day or by someone else. */
-export const fullDate = (iso) => `${shortDate(iso)}, ${iso.slice(0, 4)}`;
+export function fullDate(iso) {
+  const [, m, d] = iso.split('-').map(Number);
+  return say.full(say.months[m - 1], d, iso.slice(0, 4));
+}
 
 export function previousMonth(month) {
   const [y, m] = month.split('-').map(Number);
@@ -79,10 +84,8 @@ export function dayIn(month, day) {
   return `${month}-${pad(Math.min(day, last))}`;
 }
 
-export function ordinal(n) {
-  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
-  return `${n}${tail}`;
-}
+/** "1st", "2nd", "31st" */
+export const ordinal = (n) => say.nth(n);
 
 // ---------- Pay schedules ----------
 //   { frequency: 'weekly', weekday }        { frequency: 'biweekly', anchor }  anchor = any one payday
@@ -127,8 +130,9 @@ export function periodOf(s, startsOn, iso) {
   return { start, end: addDays(nextPayday(s, addDays(iso, 1)), -1) };
 }
 
+/** "every Friday" or "on the 1st and 15th of each month", to go into a sentence. */
 export function describeSchedule(s) {
-  if (s.frequency === 'weekly') return `every ${WEEKDAYS[s.weekday]}`;
-  if (s.frequency === 'biweekly') return `every other ${WEEKDAYS[weekday(s.anchor)]}`;
-  return `on the ${[...s.days].sort((a, b) => a - b).map(ordinal).join(' and ')} of each month`;
+  if (s.frequency === 'weekly') return say.every(WEEKDAYS[s.weekday]);
+  if (s.frequency === 'biweekly') return say.everyOther(WEEKDAYS[weekday(s.anchor)]);
+  return say.eachMonth([...s.days].sort((a, b) => a - b).map(ordinal));
 }

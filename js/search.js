@@ -7,14 +7,11 @@ import { planOf } from './plans.js';
 import { getPerson, tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 
-export const TYPE = {
-  deposit: 'Money in', withdrawal: 'Money out', purchase: 'Purchase', payday: 'Payday', payout: 'Recurring payout', leftover: 'Leftover money', transfer: 'Transfer',
-  ...t.types,
-};
+export const TYPE = t.types;
+const say = t.search;
 
 const plain = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('’', "'");
-const FULL_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const monthNamed = (word) => (word.length < 3 ? -1 : FULL_MONTHS.findIndex((m) => m.startsWith(word) || (word === 'sept' && m === 'september')));
+const monthNamed = (word) => (word.length < 3 ? -1 : say.months.findIndex((m, i) => m.startsWith(word) || (word === say.september && i === 8)));
 
 /** Splits what was typed into words, keeping "dec 18" together so it means the date and not an amount of $18. */
 function readQuery(text) {
@@ -54,9 +51,9 @@ export function matcher(state, text, today) {
     const own = [plain(entry.note), names.get(entry.envelopeId), names.get(entry.categoryId) ?? '', people.get(entry.groupId) ?? ''];
     const [, month, day] = entry.date.split('-').map(Number);
     // Kinds and date words match from their start, so "day" doesn't find every Monday.
-    const labels = plain([TYPE[entry.type], WEEKDAYS[weekday(entry.date)], FULL_MONTHS[month - 1], month === 9 ? 'sept' : '',
-      entry.date === today ? 'today' : entry.date === addDays(today, -1) ? 'yesterday' : '',
-      entry.voided ? 'deleted canceled' : entry.edited ? 'edited' : ''].join(' ')).split(' ').filter(Boolean);
+    const labels = plain([TYPE[entry.type], WEEKDAYS[weekday(entry.date)], say.months[month - 1], month === 9 ? say.september : '',
+      entry.date === today ? say.today : entry.date === addDays(today, -1) ? say.yesterday : '',
+      entry.voided ? say.deleted : entry.edited ? say.edited : ''].join(' ')).split(' ').filter(Boolean);
     const cents = entry.voided ? entry.edits?.at(-1)?.amountCents ?? 0 : entry.amountCents; // deleted ones are found by what they were
     return dates.every((d) => (d.month === month && d.day === day) || own[0].includes(d.text))
       && words.every((w) => own.some((t) => t.includes(w)) || labels.some((l) => l === w || (w.length > 2 && l.startsWith(w)))
@@ -86,5 +83,5 @@ export function moveLabel(state, entry) {
   const other = state.history.find((h) => h.groupId === entry.groupId && h !== entry);
   if (!other) return TYPE[entry.type];
   const outgoing = (entry.voided ? entry.edits?.at(-1)?.amountCents : entry.amountCents) < 0;
-  return `Moved ${outgoing ? 'to' : 'from'} ${getEnvelope(state, other.envelopeId).name}`;
+  return (outgoing ? t.movedTo : t.movedFrom)(getEnvelope(state, other.envelopeId).name);
 }

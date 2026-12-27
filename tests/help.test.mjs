@@ -93,10 +93,8 @@ function labels() {
     G.welcome(), G.setup(false, day), G.firstBackup(false), G.currentPasscode('strong'),
   ].map(String);
   // Small forms and questions that app.js writes itself, and the few names that only text.js or a list holds.
-  const app = code('app');
-  const inApp = [...app.matchAll(/<button[^>]*>([A-Z][^<$]*)<\/button>/g), ...app.matchAll(/, '([A-Z][^']*)'(?:, true)?\)/g)].map((m) => m[1]);
-  const { saveAnyway, cash } = TEXT.en;
-  const found = new Set([...inApp, ...(app.includes('t.saveAnyway') ? [saveAnyway] : []), ...Object.values(PRESETS).map((p) => p.title), cash.allHand]);
+  const inApp = [...code('app').matchAll(/(?<![\w.])t\.(\w+(?:\.\w+)*)/g)].map(([, path]) => path.split('.').reduce((v, key) => v?.[key], TEXT.en)).filter((v) => typeof v === 'string');
+  const found = new Set([...inApp, ...Object.values(PRESETS).map((p) => p.title), TEXT.en.cash.allHand]);
   const clean = (html) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#39;', '’').replaceAll('&amp;', '&').replace(/\s+/g, ' ').trim();
   for (const page of screens) {
     for (const tag of ['button', 'summary', 'option', 'legend', 'span', 'strong', 'h1', 'h2']) {

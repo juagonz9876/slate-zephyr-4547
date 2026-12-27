@@ -3,7 +3,7 @@
 import * as B from './engine.js';
 import * as V from './views.js';
 import * as G from './gate.js';
-import { h } from './html.js';
+import { fill, h } from './html.js';
 import { formatMoney, parseMoney } from './money.js';
 import { showDate, todayISO, weekday } from './dates.js';
 import { read, write, writeAll } from './store.js';
@@ -31,7 +31,7 @@ import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults } from './help.js';
 
-const VERSION = '1.19.0';
+const VERSION = '1.20.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -68,7 +68,7 @@ function newPayForm() {
 function commit(change, nextSession = null, nextPhoto = undefined) {
   const run = busy.then(async () => {
     const mine = session;
-    if (!mine) throw new B.BudgetError('The app is locked.');
+    if (!mine) throw new B.BudgetError(t.lock.errors.locked);
     const draft = structuredClone(state);
     const result = change(draft);
     if (!B.balancesHold(state, draft)) throw new Error('The balances would not match the history, so nothing was saved.');
@@ -96,7 +96,7 @@ const showLinks = (error) => openSheet(t.cantArchive, h`<p>${error.message}</p>$
 function explain(error) {
   if (error instanceof B.BudgetError) return error.message;
   console.error(error);
-  return 'That could not be saved. Check that the phone has free storage, then try again.';
+  return t.trouble.notSaved;
 }
 
 // ---------- Appearance ----------
@@ -251,7 +251,7 @@ let undoing = null; // the change the Undo button in the message makes
 function toast(message, undo = null) {
   const el = $('#toast');
   undoing = undo;
-  el.innerHTML = h`<span>${message}</span>${undo ? h`<button data-act="undo">Undo</button>` : ''}`;
+  el.innerHTML = h`<span>${message}</span>${undo ? h`<button data-act="undo">${t.undo}</button>` : ''}`;
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, undo ? 8000 : 3200);
@@ -323,7 +323,7 @@ async function openOrLock() {
 /** The data is there but can't be opened. It is never touched. */
 function showProblem(error, box) {
   if (!(error instanceof B.UpdateError)) console.error(error);
-  showGate(G.updateFailed(error instanceof B.UpdateError ? error.message : 'The saved data could not be read.', box.level !== 'none'));
+  showGate(G.updateFailed(error instanceof B.UpdateError ? error.message : t.trouble.unreadable, box.level !== 'none'));
 }
 
 function openBudget(nextState, nextSession) {
@@ -385,16 +385,16 @@ async function tickLock() {
   const wait = waitMs(await read('attempts'), Date.now(), lockLevel);
   button.disabled = wait > 0;
   const s = Math.ceil(wait / 1000);
-  button.textContent = wait ? `Try again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'Unlock';
+  button.textContent = wait ? t.lock.tryAgainIn(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`) : t.lock.unlock;
   if (wait) countdown = setTimeout(tickLock, 500);
 }
 
 /** Checks a passcode against the saved data. Every wrong try makes the next wait longer. */
 async function tryPasscode(box, passcode) {
-  if (!passcode) throw new B.BudgetError('Enter your passcode.');
+  if (!passcode) throw new B.BudgetError(t.lock.errors.empty);
   const attempts = await read('attempts');
   const wait = waitMs(attempts, Date.now(), box.level);
-  if (wait) throw new B.BudgetError(`Too many wrong tries. Wait ${Math.ceil(wait / 1000)} seconds.`);
+  if (wait) throw new B.BudgetError(t.lock.errors.wait(Math.ceil(wait / 1000)));
   const count = (attempts?.count ?? 0) + 1;
   // Counted before checking, so closing the app mid-check can't dodge the delay.
   await write('attempts', { count, at: Date.now() });
@@ -432,8 +432,8 @@ if (tabs) tabs.onmessage = () => lock(true);
 async function newKeyFrom(data) {
   const level = data.get('level');
   if (level === 'none') return createDeviceKey();
-  if (data.get('passcode') !== data.get('again')) throw new B.BudgetError('The two passcodes don’t match.');
-  if (data.get('passcode') && !data.has('understood')) throw new B.BudgetError('Tick “I understand” to continue.');
+  if (data.get('passcode') !== data.get('again')) throw new B.BudgetError(t.lock.errors.different);
+  if (data.get('passcode') && !data.has('understood')) throw new B.BudgetError(t.lock.errors.understand);
   return createKey(data.get('passcode'), level);
 }
 const minutesOr = (value) => (Number(value) || value); // "5" is minutes, "now" stays a word
@@ -464,7 +464,7 @@ function readSetup(data) {
   };
   if (payday) {
     const blank = answers.envelopes.find((e) => e.stopCents && !e.payCents);
-    if (blank) throw new B.BudgetError(`Enter how much ${(SUGGESTED[blank.key] ?? blank).name} gets each payday, or clear its limit.`);
+    if (blank) throw new B.BudgetError(t.setup.errors.payFirst((SUGGESTED[blank.key] ?? blank).name));
     Object.assign(answers, { leftoverKey: data.get('leftoverKey'), overflowKey: data.get('overflowKey') });
   }
   if (data.has('weekly')) {
@@ -511,7 +511,7 @@ async function firstBackup(newState) {
   newState.settings.lockAfter = firstRun.lockAfter;
   firstRun.state = newState;
   // Lighter locks start right away. Their backups need a separate password, and Home reminds about it once there is something to lose.
-  if (firstRun.session.level !== 'strong') { await startBudget('Your budget is ready'); return; }
+  if (firstRun.session.level !== 'strong') { await startBudget(t.setup.ready); return; }
   newState.settings.lastBackupAt = today;
   firstRun.file = await backupFile(newState, firstRun.session);
   showGate(G.firstBackup(false));
@@ -527,7 +527,7 @@ function openSheet(title, body, onSubmit) {
   onSheetClose = null;
   closing?.();
   onSheetSubmit = onSubmit;
-  sheet.innerHTML = h`<div class="head"><h2 id="sheet-title" tabindex="-1" autofocus>${title}</h2><button class="link" data-act="close">Close</button></div>
+  sheet.innerHTML = h`<div class="head"><h2 id="sheet-title" tabindex="-1" autofocus>${title}</h2><button class="link" data-act="close">${t.forms.close}</button></div>
     <form class="stack" data-form="sheet" novalidate>${body}</form>`;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
@@ -541,7 +541,7 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); }
 /** Asks a yes/no question. Closing the sheet any other way means no. */
 function ask(title, message, yes, danger = false) {
   return new Promise((resolve) => {
-    openSheet(title, h`<p>${message}</p><div class="pair"><button type="button" class="btn" data-act="close">Go back</button>
+    openSheet(title, h`<p>${message}</p><div class="pair"><button type="button" class="btn" data-act="close">${t.forms.goBack}</button>
       <button class="btn ${danger ? 'danger' : 'main'}">${yes}</button></div>`, () => { onSheetClose = null; closeSheet(); resolve(true); });
     onSheetClose = () => resolve(false);
   });
@@ -561,7 +561,10 @@ function effects(change) {
 }
 
 /** "Food goes to $10.00 and Savings goes to $5.00." */
-const goesTo = (change) => `${effects(change).map((e) => `${e.name} goes to ${formatMoney(e.after)}`).join(' and ') || 'No balance changes'}.`;
+const goesTo = (change) => {
+  const list = effects(change).map((e) => [e.name, formatMoney(e.after)]);
+  return list.length ? t.balancesAfter(list) : t.noBalanceChanges;
+};
 
 /** What a change would do to cash and bank that wasn't asked for, in words. Empty while Cash and bank is off. */
 const cashNotes = (change) => notesOf(tried(change)).map((n) => ` ${noteText(state, n)}`).join('');
@@ -574,7 +577,7 @@ async function okBelowZero(change, how) {
 
 const amountFrom = (data, key = 'amount') => {
   const cents = parseMoney(data.get(key));
-  if (cents === null) throw new B.BudgetError('Enter an amount like 12.50.');
+  if (cents === null) throw new B.BudgetError(t.refused.amountLike);
   return cents;
 };
 
@@ -605,10 +608,10 @@ const actions = {
   more: () => { limit += 100; render(); },
 
   purchase() {
-    openSheet('Add purchase', V.purchaseSheet(state, today), async (data) => {
+    openSheet(t.addPurchase, V.purchaseSheet(state, today), async (data) => {
       const input = { envelopeId: data.get('envelopeId'), amountCents: amountFrom(data), note: data.get('note'), categoryId: data.get('categoryId'), date: data.get('date'), today, place: placeIn(data) };
       const change = (s) => B.addPurchase(s, input);
-      if (await okBelowZero(change)) await finish(change, 'Purchase saved', removeAdded);
+      if (await okBelowZero(change)) await finish(change, t.forms.purchaseSaved, removeAdded);
     });
   },
   async quick({ id }) {
@@ -616,20 +619,20 @@ const actions = {
     quickAt = Date.now();
     const { name, amountCents, envelopeId } = B.findQuickAdd(state, id);
     const change = (s) => B.quickPurchase(s, id, today);
-    if (await okBelowZero(change)) await finish(change, `${name}: ${formatMoney(amountCents)} from ${B.getEnvelope(state, envelopeId).name}`, removeAdded);
+    if (await okBelowZero(change)) await finish(change, t.quickForm.bought(name, formatMoney(amountCents), B.getEnvelope(state, envelopeId).name), removeAdded);
     quickAt = Date.now();
   },
-  'quick-more': () => openSheet('More quick-adds', V.quickMoreSheet(state)),
+  'quick-more': () => openSheet(t.homePage.quickMoreTitle, V.quickMoreSheet(state)),
   async undo() {
     const change = undoing;
     hideToast();
-    if (change && await okBelowZero(change, { fixing: true })) await finish(change, 'Undone');
+    if (change && await okBelowZero(change, { fixing: true })) await finish(change, t.forms.undone);
   },
   afford() {
-    openSheet('Can I afford this?', V.affordSheet(state), () => document.activeElement?.blur());
+    openSheet(t.homePage.afford, V.affordSheet(state), () => document.activeElement?.blur());
   },
   'choose-left'() {
-    openSheet('Left to spend', V.leftSheet(state), (data) => finish((s) => B.setCounted(s, data.getAll('counted')), 'Saved'));
+    openSheet(t.homePage.left, V.leftSheet(state), (data) => finish((s) => B.setCounted(s, data.getAll('counted')), t.savedDone));
   },
   'clear-search'() {
     Object.assign(filter, { historySearch: '', historyEnvelopeId: '', historyFrom: '', historyTo: '' });
@@ -639,17 +642,17 @@ const actions = {
 
   move({ id, dir }) {
     const env = B.getEnvelope(state, id);
-    openSheet(dir === 'in' ? `Add to ${env.name}` : `Take from ${env.name}`, V.moveSheet(state, env, dir, today), async (data) => {
+    openSheet(dir === 'in' ? t.forms.addTo(env.name) : t.forms.takeFrom(env.name), V.moveSheet(state, env, dir, today), async (data) => {
       const input = { envelopeId: id, amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today, place: placeIn(data) };
       const change = (s) => (dir === 'in' ? B.deposit : B.withdraw)(s, input);
-      if (await okBelowZero(change)) await finish(change, dir === 'in' ? 'Money added' : 'Money taken out', removeAdded);
+      if (await okBelowZero(change)) await finish(change, dir === 'in' ? t.forms.moneyAdded : t.forms.moneyTaken, removeAdded);
     });
   },
   transfer({ id }) {
-    openSheet('Move money', V.transferSheet(state, id, today), async (data) => {
+    openSheet(t.moveMoney, V.transferSheet(state, id, today), async (data) => {
       const input = { fromId: data.get('fromId'), toId: data.get('toId'), amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today, place: placeIn(data) };
       const change = (s) => B.transfer(s, input);
-      if (await okBelowZero(change)) await finish(change, 'Money moved', removeAdded);
+      if (await okBelowZero(change)) await finish(change, t.forms.moneyMoved, removeAdded);
     });
   },
 
@@ -663,24 +666,24 @@ const actions = {
     const onPlan = planOf(state, entry);
     if (onPlan && !B.hasFeature(state, 'payoff')) throw new B.BudgetError(t.plans.errors.off);
     if (onPlan) { actions['plan-entry']({ id: onPlan.x.id }); return; }
-    openSheet(entry.voided ? 'Deleted entry' : 'Edit entry', V.entrySheet(state, entry, today), async (data) => {
+    openSheet(entry.voided ? t.deletedTitle : t.entryForm.edit, V.entrySheet(state, entry, today), async (data) => {
       if (entry.voided) return;
       const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today, place: placeIn(data) };
       const change = B.isMove(entry)
         ? (s) => B.editMove(s, id, { ...input, fromId: data.get('fromId'), toId: data.get('toId') })
         : (s) => B.editEntry(s, id, { ...input, categoryId: data.get('categoryId'), envelopeId: data.get('envelopeId') ?? entry.envelopeId });
-      if (await okBelowZero(change)) await finish(change, 'Entry updated', takeBack(id));
+      if (await okBelowZero(change)) await finish(change, t.updated, takeBack(id));
     });
   },
 
   async void({ id }) {
     const change = (s) => B.voidEntry(s, id);
-    const yes = await ask('Delete this?', `${goesTo(change)}${cashNotes(change)} It stays in history, marked deleted, and you can bring it back.`, 'Delete', true);
-    if (yes) await finish(change, 'Deleted', takeBack(id));
+    const yes = await ask(t.deleteTitle, `${goesTo(change)}${cashNotes(change)} ${t.entryForm.deleteAbout}`, t.deleteYes, true);
+    if (yes) await finish(change, t.removed, takeBack(id));
   },
   async 'bring-back'({ id }) {
     const change = (s) => B.undoChange(s, id);
-    if (await okBelowZero(change)) await finish(change, 'It’s back', () => (s) => B.voidEntry(s, id));
+    if (await okBelowZero(change)) await finish(change, t.isBack, () => (s) => B.voidEntry(s, id));
   },
 
   // Payday
@@ -699,29 +702,29 @@ const actions = {
     const [paid] = await commit((s) => B.savePayday(s, { ...payForm, today }));
     payForm = newPayForm();
     go(cash.nextAfterPayday(paid.groupId));
-    toast('Payday saved');
+    toast(t.paydayPage.saved);
   },
   async 'undo-payday'({ id }) {
-    const yes = await ask('Undo this paycheck?', `Its money comes back out of every envelope. The entries stay in history, marked deleted.${cashNotes((s) => B.voidGroup(s, id))}`, 'Undo paycheck', true);
+    const yes = await ask(t.paydayPage.undoTitle, `${t.paydayPage.undoAbout}${cashNotes((s) => B.voidGroup(s, id))}`, t.paydayPage.undoYes, true);
     const ids = state.history.filter((x) => x.groupId === id && !x.voided).map((x) => x.id);
-    if (yes) await finish((s) => B.voidGroup(s, id), 'Paycheck undone', () => (s) => ids.forEach((x) => B.undoChange(s, x)));
+    if (yes) await finish((s) => B.voidGroup(s, id), t.paydayPage.undoDone, () => (s) => ids.forEach((x) => B.undoChange(s, x)));
   },
 
   // Settings
   'edit-quick'({ id }) {
-    openSheet(id ? 'Edit quick-add button' : 'Add quick-add button', V.quickSheet(state, id ? B.findQuickAdd(state, id) : {}), async (data) => {
+    openSheet(id ? t.quickForm.edit : t.quickForm.add, V.quickSheet(state, id ? B.findQuickAdd(state, id) : {}), async (data) => {
       const fields = { name: data.get('name'), amountCents: amountFrom(data), envelopeId: data.get('envelopeId'), categoryId: data.get('categoryId'), note: data.get('note') };
-      await finish((s) => B.saveQuickAdd(s, id, fields), 'Button saved');
+      await finish((s) => B.saveQuickAdd(s, id, fields), t.quickForm.saved);
     });
   },
   'reorder-quick': async ({ id, dir }) => { await commit((s) => B.moveQuickAdd(s, id, Number(dir))); render(); },
   async 'delete-quick'({ id }) {
-    const yes = await ask(`Delete the ${B.findQuickAdd(state, id).name} button?`, 'Purchases you already added with it stay in your history.', 'Delete button', true);
-    if (yes) await finish((s) => B.deleteQuickAdd(s, id), 'Button deleted');
+    const yes = await ask(t.quickForm.deleteTitle(B.findQuickAdd(state, id).name), t.quickForm.deleteAbout, t.quickForm.delete, true);
+    if (yes) await finish((s) => B.deleteQuickAdd(s, id), t.quickForm.deleted);
   },
   'edit-envelope'({ id }) {
     const env = id ? B.getEnvelope(state, id) : { name: '', icon: ICONS[5], color: COLORS[5], targetCents: null, countsTowardSpendable: false, withdrawalNeeds: null, rule: null };
-    openSheet(id ? `Edit ${env.name}` : 'Add envelope', V.envelopeSheet(state, env, COLORS, ICONS), async (data) => {
+    openSheet(id ? t.envelopeForm.edit(env.name) : t.addEnvelope, V.envelopeSheet(state, env, COLORS, ICONS), async (data) => {
       const type = data.get('ruleType'); // missing while payday rules are off, so the old rule is kept
       const kept = env.rule?.capAtTarget && !data.get('target').trim() ? { ...env.rule, capAtTarget: false } : env.rule;
       const fields = {
@@ -733,59 +736,59 @@ const actions = {
           type, amountCents: amountFrom(data, 'ruleAmount'), capAtTarget: data.has('cap'), overflowToId: data.get('overflow') || null,
         },
       };
-      await finish((s) => B.saveEnvelope(s, id, fields), 'Envelope saved');
+      await finish((s) => B.saveEnvelope(s, id, fields), t.envelopeForm.saved);
       payForm = newPayForm();
     });
   },
   reorder: async ({ id, dir }) => { await commit((s) => B.moveEnvelope(s, id, Number(dir))); render(); },
-  archive: ({ id }) => finish((s) => B.archiveEnvelope(s, id), 'Envelope archived'),
-  unarchive: ({ id }) => finish((s) => B.unarchiveEnvelope(s, id), 'Envelope is back'),
+  archive: ({ id }) => finish((s) => B.archiveEnvelope(s, id), t.envelopeForm.archived),
+  unarchive: ({ id }) => finish((s) => B.unarchiveEnvelope(s, id), t.envelopeForm.isBack),
 
   'edit-category'({ id }) {
     const category = state.categories.find((c) => c.id === id) ?? { name: '', color: COLORS[5] };
-    openSheet(id ? 'Edit category' : 'Add category', V.categorySheet(category, COLORS), async (data) => {
+    openSheet(id ? t.categoryForm.edit : t.categoryForm.add, V.categorySheet(category, COLORS), async (data) => {
       const fields = { name: data.get('name').trim(), color: data.get('color'), archived: data.has('archived') };
-      if (!fields.name) throw new B.BudgetError('Give the category a name.');
-      if (fields.archived && !state.categories.some((c) => c.id !== id && !c.archived)) throw new B.BudgetError('Keep at least one category showing.');
+      if (!fields.name) throw new B.BudgetError(t.refused.categoryName);
+      if (fields.archived && !state.categories.some((c) => c.id !== id && !c.archived)) throw new B.BudgetError(t.refused.oneCategory);
       await finish((s) => {
         if (id) Object.assign(s.categories.find((c) => c.id === id), fields);
         else s.categories.push({ id: B.newId('cat'), ...fields });
-      }, 'Category saved');
+      }, t.categoryForm.saved);
     });
   },
   'edit-payout'({ id }) {
     const payout = id ? state.scheduledPayouts.find((p) => p.id === id) : { name: '', amountCents: 0, dayOfMonth: 1, envelopeId: null };
-    openSheet(id ? 'Edit recurring payout' : 'Add recurring payout', V.payoutSheet(state, payout), async (data) => {
+    openSheet(id ? t.payoutForm.edit : t.payoutForm.add, V.payoutSheet(state, payout), async (data) => {
       const fields = { name: data.get('name'), amountCents: amountFrom(data), dayOfMonth: Number(data.get('dayOfMonth')), envelopeId: data.get('envelopeId') };
-      if (!fields.amountCents) throw new B.BudgetError('Enter an amount above $0.00.');
+      if (!fields.amountCents) throw new B.BudgetError(t.errors.positive);
       const { lastAppliedMonth, dayOfMonth } = tryOut((s) => B.savePayout(s, id, fields, today));
-      await finish((s) => B.savePayout(s, id, fields, today), `Saved. Next: ${showDate(B.nextPayoutDate({ lastAppliedMonth, dayOfMonth }), today)}`);
+      await finish((s) => B.savePayout(s, id, fields, today), t.payoutForm.saved(showDate(B.nextPayoutDate({ lastAppliedMonth, dayOfMonth }), today)));
     });
   },
   async 'delete-payout'({ id }) {
     const { name } = state.scheduledPayouts.find((p) => p.id === id);
-    const yes = await ask(`Delete ${name}?`, 'It won’t be taken out again. What it already took out stays in history.', 'Delete payout', true);
-    if (yes) await finish((s) => B.deletePayout(s, id), 'Payout deleted');
+    const yes = await ask(t.payoutForm.deleteTitle(name), t.payoutForm.deleteAbout, t.payoutForm.delete, true);
+    if (yes) await finish((s) => B.deletePayout(s, id), t.payoutForm.deleted);
   },
   // Leftover money
   leftover: openLeftover,
-  'leftover-keep': () => finish((s) => B.settleLeftover(s, 0, today), 'Left where it is'),
+  'leftover-keep': () => finish((s) => B.settleLeftover(s, 0, today), t.leftoverForm.kept),
   async 'undo-leftover'({ id }) {
     const change = (s) => B.voidGroup(s, id);
-    const yes = await ask('Undo this move?', `${goesTo(change)} Both entries stay in history, marked deleted.`, 'Undo');
-    if (yes) await finish(change, 'Leftover move undone', takeBack(state.history.find((x) => x.groupId === id).id));
+    const yes = await ask(t.leftoverForm.undoTitle, `${goesTo(change)} ${t.leftoverForm.undoAbout}`, t.undo);
+    if (yes) await finish(change, t.leftoverForm.undone, takeBack(state.history.find((x) => x.groupId === id).id));
   },
   'edit-reset'() {
-    openSheet('Amount to offer', V.resetSheet(state), async (data) => {
+    openSheet(t.leftoverForm.offerTitle, V.resetSheet(state), async (data) => {
       const mode = data.get('resetMode');
       const amountCents = mode === 'fixed' ? amountFrom(data, 'resetAmount') : 0;
-      await finish((s) => B.setReset(s, { mode, amountCents }), 'Saved');
+      await finish((s) => B.setReset(s, { mode, amountCents }), t.savedDone);
     });
   },
   'edit-schedule'() {
-    openSheet(B.hasFeature(state, 'payday') ? 'Pay schedule' : 'Budget period', V.scheduleSheet(state, today), async (data) => {
+    openSheet(B.hasFeature(state, 'payday') ? t.featuresPage.schedule : t.featuresPage.period, V.scheduleSheet(state, today), async (data) => {
       const schedule = readSchedule(data);
-      await finish((s) => B.setPaySchedule(s, schedule, today), 'Schedule saved');
+      await finish((s) => B.setPaySchedule(s, schedule, today), t.scheduleForm.saved);
       resetPeriod();
     });
   },
@@ -796,21 +799,21 @@ const actions = {
     render();
   },
   async 'remove-photo'() {
-    const yes = await ask('Remove your photo?', 'The app’s copy is deleted from this device. The one in your photo library is not touched.', 'Remove photo');
+    const yes = await ask(t.lookPage.removeTitle, t.lookPage.removeAbout, t.lookPage.removePhoto);
     if (!yes) return;
     await commit((s) => B.setLook(s, { photo: false, backupPhoto: false }), null, null);
     closeSheet();
     render();
-    toast('Photo removed');
+    toast(t.lookPage.removed);
   },
   async 'reset-look'() {
     const yes = !state.settings.appearance.photo
-      || await ask('Reset to default?', 'This also deletes the app’s copy of your background photo.', 'Reset to default');
+      || await ask(t.lookPage.resetTitle, t.lookPage.resetAbout, t.lookPage.reset);
     if (!yes) return;
     await commit((s) => B.setLook(s, defaultLook()), null, null);
     closeSheet();
     render();
-    toast('Back to the default look');
+    toast(t.lookPage.resetDone);
   },
 
   preset({ id }) {
@@ -820,14 +823,14 @@ const actions = {
     for (const f of ['payday', 'payouts', 'weekly', 'reset']) form.elements[f].checked = features.includes(f);
     form.elements.overflowKey.dataset.prefer = overflowKey;
     form.elements.resetTo.dataset.prefer = resetTo;
-    if (['', 'Rent'].includes(form.elements.payoutName.value)) form.elements.payoutName.value = payoutName;
+    if (['', PRESETS.full.payoutName].includes(form.elements.payoutName.value)) form.elements.payoutName.value = payoutName;
     form.querySelectorAll('[data-act=preset]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
     syncForm(form);
   },
   'add-own'() {
-    openSheet('Add my own', G.ownSheet(firstRun.own.length + 5), (data) => {
+    openSheet(t.setup.addOwn, G.ownSheet(firstRun.own.length + 5), (data) => {
       const own = { name: data.get('name').trim(), color: data.get('color'), targetCents: data.get('target').trim() ? amountFrom(data, 'target') : 0 };
-      if (!own.name) throw new B.BudgetError('Give the envelope a name.');
+      if (!own.name) throw new B.BudgetError(t.refused.envelopeName);
       const key = `own${firstRun.own.push(own) - 1}`;
       $('#ticks').insertAdjacentHTML('beforeend', G.envelopeTick(key, { ...own, icon: '⭐️' }, true));
       $('#pays').insertAdjacentHTML('beforeend', G.envelopePay(key, own.name));
@@ -837,13 +840,13 @@ const actions = {
   },
   'setup-cancel': leaveSetup,
   async 'setup-again'() {
-    const yes = await ask('Set up again?', 'You’ll pick your envelopes again. Nothing changes until the last step, which replaces your envelopes, balances and history. Save a backup first if you might want them later.' + losesTabs(), 'Pick envelopes');
+    const yes = await ask(t.startOverPage.againTitle, t.startOverPage.againAbout + losesTabs(), t.startOverPage.againYes);
     if (yes) showSetup();
   },
   async 'first-export'() {
     if (await exportFile(firstRun.file)) showGate(G.firstBackup(true));
   },
-  'first-finish': () => startBudget('Encryption is on'),
+  'first-finish': () => startBudget(t.backups.encryptionOn),
 
   // The welcome story
   'story-step': ({ to }) => showStory(Number(to)),
@@ -875,10 +878,10 @@ const actions = {
   },
   'change-passcode'() {
     const { level = 'strong' } = session;
-    openSheet(level === 'none' ? 'Add a passcode' : 'Change passcode or lock type', h`
+    openSheet(level === 'none' ? t.securityPage.addPasscode : t.securityPage.changePasscode, h`
       ${level === 'none' ? G.lockFields('strong', false) : G.lockFields(level, false, G.currentPasscode(session.level))}
-      <p class="muted small">Older backups keep the passcode they were made with, so save a new backup afterwards.</p>
-      <p class="error" role="alert"></p><button class="btn main">Save</button>`, async (data) => {
+      <p class="muted small">${t.lock.olderBackups}</p>
+      <p class="error" role="alert"></p><button class="btn main">${t.save}</button>`, async (data) => {
       if (level !== 'none') await tryPasscode(await read('vault'), data.get('current'));
       const next = await newKeyFrom(data);
       const backupsChange = ![level, next.level].every((l) => l !== 'strong'); // otherwise the backup password stays the same
@@ -890,7 +893,7 @@ const actions = {
       }, next, kept);
       closeSheet();
       render();
-      toast(next.level === 'none' ? 'Passcode removed' : 'Passcode saved');
+      toast(next.level === 'none' ? t.lock.removed : t.lock.saved);
     });
   },
 
@@ -901,24 +904,24 @@ const actions = {
     await commit((s) => B.backedUp(s, today));
     closeSheet();
     render();
-    toast('Encrypted backup saved');
+    toast(t.backups.saved);
   },
   /** Saving the file is a separate tap, because iPhones only allow sharing right after one. */
   'backup-password'() {
-    openSheet('Choose a backup password', h`${G.backupPasswordFields}<p class="error" role="alert"></p><button class="btn main">Continue</button>`, async (data) => {
-      if (data.get('passcode') !== data.get('again')) throw new B.BudgetError('The two passwords don’t match.');
+    openSheet(t.backups.choose, h`${G.backupPasswordFields}<p class="error" role="alert"></p><button class="btn main">${t.setup.continue}</button>`, async (data) => {
+      if (data.get('passcode') !== data.get('again')) throw new B.BudgetError(t.backups.errors.different);
       const mine = session;
       const key = await createBackupKey(data.get('passcode'));
       if (session !== mine) return;
       await write('backupKey', key);
-      openSheet('Backup password saved', h`<p>Your next backup files open with this password. Older files keep the one they were made with.</p>
-        <button type="button" class="btn main" data-act="backup">Save encrypted backup</button>`);
+      openSheet(t.backups.passwordSaved, h`<p>${t.backups.passwordSavedAbout}</p>
+        <button type="button" class="btn main" data-act="backup">${t.saveBackup}</button>`);
     });
   },
   async reset() {
-    const yes = await ask('Reset to empty?', 'This permanently deletes every balance and all your history. Back up first if you might want it later.' + losesTabs(), 'Reset to empty', true);
+    const yes = await ask(t.startOverPage.resetTitle, t.startOverPage.resetAbout + losesTabs(), t.startOverPage.reset, true);
     if (!yes) return;
-    await finish((s) => B.resetToEmpty(s, today), 'Ready for your real numbers');
+    await finish((s) => B.resetToEmpty(s, today), t.startOverPage.resetDone);
     go('home');
   },
 };
@@ -951,7 +954,7 @@ async function backupSession() {
 function showSecrets(form, show) {
   form.querySelectorAll('[data-secret]').forEach((el) => { el.type = show ? 'text' : 'password'; });
   const button = $('[data-act=reveal]', form);
-  button.textContent = show ? 'Hide' : 'Show';
+  button.textContent = show ? t.lock.hide : t.lock.show;
   button.setAttribute('aria-pressed', show);
 }
 
@@ -1004,7 +1007,7 @@ const forms = {
     if (firstRun.state) { // a backup is open and only needed a lock
       if (key.level === 'strong') delete firstRun.backupKey;
       firstRun.session = key;
-      await startBudget('Backup restored');
+      await startBudget(t.backups.restored);
       return;
     }
     firstRun = { session: key, lockAfter: minutesOr(data.get('lockAfter')) };
@@ -1022,12 +1025,12 @@ const forms = {
     resetPeriod();
     location.hash = 'home';
     leaveSetup();
-    toast('Your new budget is ready');
+    toast(t.setup.newReady);
   },
   'pay-amount'(data) {
     const payCents = amountFrom(data);
     const date = data.get('date');
-    if (date > today) throw new B.BudgetError('The date can’t be in the future.');
+    if (date > today) throw new B.BudgetError(t.errors.future);
     B.previewPayday(state, { payCents, date });
     Object.assign(payForm, { payText: data.get('amount'), payCents, date, shortIds: [] });
     if (!B.activeEnvelopes(state).some((e) => e.rule?.type === 'ask')) { payForm.askCents = {}; return showPlan(); }
@@ -1092,7 +1095,7 @@ document.addEventListener('input', (event) => {
     if (!pending) return;
     const cents = parseMoney(event.target.form.elements.amount.value);
     const fits = cents !== null && cents <= pending.leftoverCents;
-    $('#leftover-preview').innerHTML = fits ? V.leftoverPreview(state, pending, cents, event.target.form.elements.toId.value) : h`Enter an amount up to ${formatMoney(pending.leftoverCents)}.`;
+    $('#leftover-preview').innerHTML = fits ? V.leftoverPreview(state, pending, cents, event.target.form.elements.toId.value) : h`${t.leftoverForm.tooMuch(formatMoney(pending.leftoverCents))}`;
   }
   if (event.target.form?.querySelector('#cover-preview')) lending.preview(); // the date counts too: it decides how much interest is owed
   if (event.target.form?.querySelector('#plan-answer')) payoff.typed(event.target);
@@ -1146,18 +1149,18 @@ document.addEventListener('change', async (event) => {
       if (key === 'lockAfter') { if (typeof state.settings.lockAfter === 'number') stayUnlocked(true); else forgetKey(); }
       resetPeriod();
       render();
-      toast('Saved');
+      toast(t.savedDone);
     }
     if (el.dataset.look) {
       const value = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
       try { await commit((s) => B.setLook(s, { [el.dataset.look]: value })); } finally { if (el.type === 'color') render(); }
     }
     if ('photo' in el.dataset && el.files[0]) {
-      toast('Preparing your photo…');
+      toast(t.lookPage.preparing);
       const small = await shrinkPhoto(el.files[0]);
       await commit((s) => B.setLook(s, { photo: true }), null, small);
       render();
-      toast('Photo saved on this device');
+      toast(t.lookPage.photoSaved);
     }
     if ('restore' in el.dataset && el.files[0]) await restore(el.files[0]);
   } catch (error) {
@@ -1173,8 +1176,8 @@ async function restore(file) {
     await confirmRestore(readBackup(await openWithKey(box, session)));
     return;
   }
-  openSheet('Open backup', h`${G.backupLogin(box.level)}
-    <p class="error" role="alert"></p><button class="btn main">Open backup</button>`, async (data) => {
+  openSheet(t.backups.open, h`${G.backupLogin(box.level)}
+    <p class="error" role="alert"></p><button class="btn main">${t.backups.open}</button>`, async (data) => {
     const opened = await openWithPasscode(box, data.get('passcode'));
     const found = readBackup(opened.text);
     if (session) { await confirmRestore(found); return; }
@@ -1187,7 +1190,7 @@ async function restore(file) {
       return;
     }
     closeSheet();
-    await startBudget('Backup restored'); // new phone: keep the backup's passcode
+    await startBudget(t.backups.restored); // new phone: keep the backup's passcode
   });
 }
 
@@ -1202,8 +1205,8 @@ function readBackup(text) {
 /** A backup with a look but no photo keeps the photo already on this phone, if both use one. */
 async function confirmRestore({ next, photo: found }) {
   const newest = B.sortedHistory(next)[0];
-  const yes = await ask('Replace everything with this backup?',
-    `It has ${next.history.length} history entries${newest ? `, the latest from ${showDate(newest.date, today)}` : ''}. What’s in the app now will be replaced.${state.people.length ? t.replacesTabs(state.people.length, next.people.length) : ''}${state.debts.length ? t.debts.replaces(state.debts.length, next.debts.length) : ''}${state.plans.length ? t.plans.replaces(state.plans.length, next.plans.length) : ''}`, 'Restore backup');
+  const yes = await ask(t.backups.replaceTitle,
+    `${newest ? t.backups.replace(next.history.length, showDate(newest.date, today)) : t.backups.replaceEmpty(next.history.length)}${state.people.length ? t.replacesTabs(state.people.length, next.people.length) : ''}${state.debts.length ? t.debts.replaces(state.debts.length, next.debts.length) : ''}${state.plans.length ? t.plans.replaces(state.plans.length, next.plans.length) : ''}`, t.backups.restore);
   if (!yes) return;
   await photoLoad;
   const nextPhoto = found ?? (next.settings.appearance.photo ? photo : null);
@@ -1216,7 +1219,7 @@ async function confirmRestore({ next, photo: found }) {
   resetPeriod();
   closeSheet();
   render();
-  toast('Backup restored');
+  toast(t.backups.restored);
   payForm = newPayForm();
   await catchUp();
 }
@@ -1237,12 +1240,12 @@ async function catchUp() {
 function openLeftover() {
   const pending = B.pendingLeftover(state, today);
   if (!pending) return;
-  openSheet(`Your budget ${V.periodWord(state)} is over`, V.leftoverSheet(state, pending), async (data) => {
+  openSheet(t.leftoverForm.title[V.weekOrPeriod(state)], V.leftoverSheet(state, pending), async (data) => {
     const cents = amountFrom(data);
     const change = (s) => B.settleLeftover(s, cents, today, data.get('toId'));
     tryOut(change);
     if (B.leavingProtected(state, tried(change)).length && !await okBelowZero(change)) return;
-    await finish(change, cents ? 'Leftover moved' : 'Left where it is', (groupId) => (s) => B.voidGroup(s, groupId));
+    await finish(change, cents ? t.leftoverForm.moved : t.leftoverForm.kept, (groupId) => (s) => B.voidGroup(s, groupId));
   });
 }
 
@@ -1252,11 +1255,11 @@ async function postPayouts() {
   const posted = await commit((s) => B.runScheduledPayouts(s, today));
   render();
   const short = posted.filter((p) => p.shortfallCents);
-  if (!short.length) { toast(`${posted[0].note} was taken out`); return; }
-  openSheet('A payout came up short', h`${short.map((p) => h`<p><strong>${p.note}</strong> on ${showDate(p.date, today)} was
-    ${formatMoney(-p.amountCents)}, but ${B.getEnvelope(state, p.envelopeId).name} was short by <strong class="bad">${formatMoney(p.shortfallCents)}</strong>.</p>`)}
-    <p class="muted">It was still taken out, so the envelope is below zero until you add money.</p>
-    <button type="button" class="btn main" data-act="close">OK</button>`);
+  if (!short.length) { toast(t.payoutForm.takenOut(posted[0].note)); return; }
+  openSheet(t.payoutForm.shortTitle, h`${short.map((p) => h`<p>${fill(t.payoutForm.short, h`<strong>${p.note}</strong>`, showDate(p.date, today), formatMoney(-p.amountCents),
+    B.getEnvelope(state, p.envelopeId).name, h`<strong class="bad">${formatMoney(p.shortfallCents)}</strong>`)}</p>`)}
+    <p class="muted">${t.payoutForm.shortAbout}</p>
+    <button type="button" class="btn main" data-act="close">${t.forms.ok}</button>`);
 }
 
 addEventListener('hashchange', () => { limit = 50; lending.startOver(); closeSheet(); render(); scrollTo(0, 0); });
@@ -1313,7 +1316,7 @@ async function start() {
     else showStory(0);
   } catch (error) {
     console.error(error);
-    showGate(h`<h1>Your data could not be opened</h1><p>Nothing was changed. Close the app fully and open it again. If you are in a Private tab, use a normal one.</p>`);
+    showGate(h`<h1>${t.trouble.noStart}</h1><p>${t.trouble.noStartWhy}</p>`);
   }
   navigator.storage?.persist?.().catch(() => {});
 }
