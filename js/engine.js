@@ -12,7 +12,7 @@ import {
 } from './cash.js';
 import { t } from './text.js';
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -77,6 +77,44 @@ export function withdraw(state, { envelopeId, amountCents, date, note = '', toda
   notFuture(date, today);
   needReason(state, envelopeId, note);
   return addEntry(state, { envelopeId, amountCents: -amountCents, date, type: 'withdrawal', note, source: 'manual', place });
+}
+
+/**
+ * Adds to several envelopes at once, or takes out of several. Everything is checked before the first entry, so it is all or nothing.
+ * Each envelope gets its own ordinary entry. They share a groupId, so they can be undone together.
+ */
+export function moveSeveral(state, { dir, amounts, date, note = '', today }) {
+  const say = t.inOut.errors;
+  if (!['in', 'out'].includes(dir)) fail(t.errors.noEntry);
+  if (!amounts.length) fail(say.none);
+  if (new Set(amounts.map((a) => a.envelopeId)).size !== amounts.length) fail(say.twice);
+  notFuture(date, today);
+  for (const { envelopeId, amountCents } of amounts) {
+    const envelope = getEnvelope(state, envelopeId);
+    if (envelope.archived) fail(say.choose);
+    if (!isCents(amountCents) || amountCents <= 0) fail(say.box(envelope.name));
+    if (dir === 'out') needReason(state, envelopeId, note);
+  }
+  const group = amounts.length > 1 ? { groupId: newId('batch') } : {};
+  return amounts.map(({ envelopeId, amountCents }) => addEntry(state, {
+    envelopeId, amountCents: dir === 'in' ? amountCents : -amountCents, date, type: dir === 'in' ? 'deposit' : 'withdrawal', note, source: 'manual', ...group,
+  }));
+}
+
+/** The entries that were saved together with this one by moveSeveral(), itself included. Empty for any other entry. */
+export const batchOf = (state, entry) => (['deposit', 'withdrawal'].includes(entry.type) && entry.groupId
+  ? state.history.filter((h) => h.groupId === entry.groupId && h.type === entry.type) : []);
+
+export const QUICK_AMOUNTS = [500, 1000, 2000, 5000, 10000];
+export const QUICK_AMOUNTS_MAX = 6;
+const quickAmountsValid = (list) => Array.isArray(list) && list.length >= 1 && list.length <= QUICK_AMOUNTS_MAX
+  && list.every((c) => isCents(c) && c > 0) && new Set(list).size === list.length;
+
+/** The buttons on "Add or take out money", smallest first. */
+export function setQuickAmounts(state, list) {
+  if (!list.length) fail(t.inOut.errors.quickNone);
+  if (!quickAmountsValid(list)) fail(t.inOut.errors.quick);
+  state.settings.quickAmounts = [...list].sort((a, b) => a - b);
 }
 
 /** Which envelope a new purchase starts on: the last one used, then the main spending one, then the first. */
@@ -817,6 +855,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 10) s = from10to11(s);
   if (s?.schemaVersion === 11) s = from11to12(s);
   if (s?.schemaVersion === 12) s = from12to13(s);
+  if (s?.schemaVersion === 13) s = from13to14(s);
   return s;
 }
 
@@ -913,6 +952,12 @@ function from12to13(s) {
   return { ...s, schemaVersion: 13, settings: { ...s.settings, features: { ...s.settings.features, protect: false } } };
 }
 
+/** Version 14 added "Add or take out money": one switch that is off, and its quick amounts. Nothing else changes. */
+function from13to14(s) {
+  if ('inout' in s.settings.features || 'quickAmounts' in s.settings) throw new Error('version 13 data can’t have quick amounts'); // never overwrite something unexpected
+  return { ...s, schemaVersion: 14, settings: { ...s.settings, quickAmounts: [...QUICK_AMOUNTS], features: { ...s.settings.features, inout: false } } };
+}
+
 export function checkState(s) {
   const ok = (test, what) => { if (!test) throw new Error(what); };
   const str = (v) => typeof v === 'string';
@@ -961,6 +1006,7 @@ export function checkState(s) {
   ok(s.settings && (s.settings.spendingEnvelopeId === null || envIds.has(s.settings.spendingEnvelopeId)), 'settings');
   ok(['payday', 'payouts', 'weekly'].every((f) => typeof s.settings.features?.[f] === 'boolean'), 'features');
   ok(typeof s.settings.features.protect === 'boolean', 'features');
+  ok(typeof s.settings.features.inout === 'boolean' && quickAmountsValid(s.settings.quickAmounts), 'quick amounts');
   verifyTabs(s);
   verifyDebts(s);
   verifyPlans(s);

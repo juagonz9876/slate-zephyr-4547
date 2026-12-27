@@ -22,7 +22,7 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same with 1.17.0, once with saved data and once with every optional feature off. Only the welcome, Settings, Help, the version number and What's new may differ.
+    It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -69,6 +69,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/photo.js` | Shrinks and cleans a chosen photo |
 | `js/help.js` | The help guide: its list, search and topic pages. Its words are in `js/text.js` |
 | `js/welcome.js` | The welcome story: its screens and pictures. Its words are in `js/text.js` |
+| `js/in-out.js` | "Add or take out money": its two screens, the quick amounts in Settings, Undo all, and their buttons |
 | `js/gate.js` | Setup and lock screens, feature names, schedule fields |
 | `js/views.js`, `js/html.js` | Data to HTML. `h` escapes every value. |
 | `js/app.js` | Taps, forms, locking, saving, payout catch-up on open |
@@ -130,6 +131,11 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - Help (since 1.18.0) is at `help`, opened from Settings, and `help/<topic>`. It only shows `help` in `js/text.js` and never saves anything, not even the search.
   **Every new feature needs a topic** with its id in `feature`; a test fails without it. Put the exact names of buttons, fields and pages between `**`: a test looks for each in the app.
   When a screen or the order of its steps changes, read its topic again, because no test can check the order. The iPhone's own button names are kept general and not marked.
+- Add or take out money (since 1.19.0, `settings.features.inout`, off until turned on in Settings): one button on Home opens `add-or-take-out` (one envelope) and, from there, `several-at-once`.
+  Both only make ordinary `deposit` and `withdrawal` entries. `moveSeveral()` checks everything before its first entry, and one save either adds or takes out. Two or more entries share a `groupId`; `batchOf()` finds them for Undo all.
+  With Cash and bank on, several at once uses the place each envelope is normally kept in. While the switch is off, nothing of it shows, not even Undo all.
+- Quick amounts are `settings.quickAmounts`: 1 to 6 different amounts in cents, smallest first, changed in Envelopes and buttons. They are fixed on purpose and never follow what was typed before.
+- What is typed on these two screens stays in memory only, survives a redraw, and is cleared by `lock()`.
 - New words go in `js/text.js`, never inside screens or rules. A test checks this. Older screens still hold their own words.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
@@ -196,5 +202,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Protected envelopes and What's new (built, 1.16.0):** a warning before money leaves a marked envelope, and a list of what each version changed.
 - **Updated welcome (built, 1.17.0):** the welcome matches the current app. No change to saved data.
 - **Help guide (built, 1.18.0):** 30 topics in Settings with a search. No change to saved data.
+- **Add or take out money (built, 1.19.0):** one button on Home for one envelope or several at once, with quick amounts.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

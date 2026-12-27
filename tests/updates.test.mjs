@@ -83,13 +83,20 @@ for (const { version, state, backup, passcode } of releases) {
 /** Makes one update step itself stop, by the data version it leads to: older data can't already have what that step adds. */
 const FORCED = [[7, (s) => { s.tabEntries = [{ id: 'unexpected' }]; }], [8, (s) => { s.settings.features.statements = 'unexpected'; }],
   [9, (s) => { s.settings.features.interest = 'unexpected'; }], [10, (s) => { s.debts = [{ id: 'unexpected' }]; }],
-  [11, (s) => { s.plans = [{ id: 'unexpected' }]; }], [12, (s) => { s.cash = { unexpected: true }; }], [13, (s) => { s.settings.features.protect = 'unexpected'; }]];
+  [11, (s) => { s.plans = [{ id: 'unexpected' }]; }], [12, (s) => { s.cash = { unexpected: true }; }], [13, (s) => { s.settings.features.protect = 'unexpected'; }],
+  [14, (s) => { s.settings.quickAmounts = 'unexpected'; }]];
 
-/** Takes out what versions 12 and 13 added, to compare with data from before them. */
+/** Takes out what version 14 added. */
+function withoutInOut(s) {
+  delete s.settings.features.inout;
+  delete s.settings.quickAmounts;
+}
+/** Takes out what versions 12 to 14 added, to compare with data from before them. */
 function withoutCash(s) {
   delete s.cash;
   for (const f of C.CASH_SWITCHES) delete s.settings.features[f];
   delete s.settings.features.protect;
+  withoutInOut(s);
 }
 
 test('updates: tabs and lending start switched off and empty', () => {
@@ -159,7 +166,15 @@ test('updates: protected envelopes add one switch that is off, and rewrite nothi
     const s = B.openSaved(JSON.stringify(state));
     assert.equal(s.settings.features.protect, false, version);
     assert.ok(s.envelopes.every((e) => !('protected' in e)));
-    if (state.schemaVersion === 12) { delete s.settings.features.protect; assert.deepEqual({ ...s, schemaVersion: 12 }, state); }
+    if (state.schemaVersion === 12) { delete s.settings.features.protect; withoutInOut(s); assert.deepEqual({ ...s, schemaVersion: 12 }, state); }
+  }
+});
+
+test('updates: "Add or take out money" adds one switch that is off and its quick amounts, and rewrites nothing', () => {
+  for (const { version, state } of releases.filter((r) => r.state.schemaVersion < 14)) {
+    const s = B.openSaved(JSON.stringify(state));
+    assert.deepEqual([s.settings.features.inout, s.settings.quickAmounts], [false, [500, 1000, 2000, 5000, 10000]], version);
+    if (state.schemaVersion === 13) { withoutInOut(s); assert.deepEqual({ ...s, schemaVersion: 13 }, state); }
   }
 });
 

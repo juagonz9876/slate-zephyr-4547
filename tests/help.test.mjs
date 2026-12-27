@@ -11,6 +11,7 @@ import * as CV from '../js/cash-views.js';
 import { interestScreen, rateSheet } from '../js/interest-views.js';
 import { statement, termsSheet } from '../js/statement-views.js';
 import { findTopics, help, helpResults, topics } from '../js/help.js';
+import * as IO from '../js/in-out.js';
 import { COLORS, ICONS, PRESETS } from '../js/seed.js';
 import { TEXT } from '../js/text.js';
 import { releases } from '../tools/releases.mjs';
@@ -39,9 +40,9 @@ test('help: every feature has one topic, and no topic is about a feature that do
   for (const x of topics.filter((y) => y.feature)) assert.equal(x.title, G.FEATURES[x.feature][0]);
 });
 
-test('help: 30 topics, each complete and short', () => {
-  assert.equal(topics.length, 30);
-  assert.equal(new Set(topics.map((x) => x.id)).size, 30);
+test('help: 31 topics, each complete and short', () => {
+  assert.equal(topics.length, 31);
+  assert.equal(new Set(topics.map((x) => x.id)).size, 31);
   for (const x of topics) {
     assert.ok(x.title && x.words, x.id);
     if (x.id === 'whats-new') continue;
@@ -59,7 +60,7 @@ function labels() {
   const { state } = releases.findLast((r) => r.state.settings.features.protect);
   const s = B.openSaved(JSON.stringify(state));
   const day = '2027-01-08';
-  for (const id of ['payday', 'payouts', 'weekly', 'cushion', 'reset', 'lending', 'statements', 'interest', 'owing', 'payoff', 'cash', 'checklist', 'totals', 'protect']) if (!B.hasFeature(s, id)) B.setFeature(s, id, true, day);
+  for (const id of ['payday', 'payouts', 'weekly', 'cushion', 'reset', 'lending', 'statements', 'interest', 'owing', 'payoff', 'cash', 'checklist', 'totals', 'protect', 'inout']) if (!B.hasFeature(s, id)) B.setFeature(s, id, true, day);
   const noPayday = structuredClone(s);
   B.setFeature(noPayday, 'payday', false, day);
   const [env] = B.activeEnvelopes(s);
@@ -88,6 +89,7 @@ function labels() {
     DV.iOwe(s, day), DV.debtPage(s, debt.id, day), DV.debtSheet(s, null, day), DV.paySheet(s, debt, day),
     PV.planList(s, day), PV.planPage(s, plan.id, day), PV.planSheet(null, day), PV.planPaySheet(s, plan, day),
     CV.startSheet(), CV.moveCashSheet(s, env.id, day), CV.totalPage(s, day), CV.checklistPage(s, list.groupId, day),
+    IO.onePage(s, IO.newDraft(), day), IO.severalPage(s, IO.newDraft('out'), day), IO.undoAllPart(s, B.moveSeveral(s, { dir: 'in', date: day, today: day, amounts: B.activeEnvelopes(s).slice(0, 2).map((e) => ({ envelopeId: e.id, amountCents: 100 })) })[0]),
     G.welcome(), G.setup(false, day), G.firstBackup(false), G.currentPasscode('strong'),
   ].map(String);
   // Small forms and questions that app.js writes itself, and the few names that only text.js or a list holds.
@@ -117,7 +119,7 @@ test('help: every button, field and page it names is really in the app', () => {
 
 test('help: the list, the search and a topic page', () => {
   const all = String(help(undefined, ''));
-  assert.equal(all.match(/data-to="(help|settings)\/[a-z-]+"/g).length, 30);
+  assert.equal(all.match(/data-to="(help|settings)\/[a-z-]+"/g).length, 31);
   for (const [group] of groups) assert.ok(all.includes(`<h2>${group}</h2>`), group);
   assert.match(all, /data-to="settings\/whats-new"/);
   const ids = (search) => findTopics(search).map((x) => x.id);
@@ -134,6 +136,8 @@ test('help: the list, the search and a topic page', () => {
     assert.equal(page.includes('Turn it on'), !!x.feature, x.id);
   }
   assert.equal(String(help('nothing', '')), all);
+  assert.match(String(help('money', '')), /data-to="help\/in-out"/); // the link between the two
+  for (const x of lists) for (const id of x.see ?? []) assert.ok(topics.some((y) => y.id === id), id);
 });
 
 test('help: the monthly bill topic says what happens on the day', () => {

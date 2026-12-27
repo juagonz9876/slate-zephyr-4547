@@ -15,7 +15,7 @@ const stampIn = (folder) => readFileSync(join(folder, 'sw.js'), 'utf8').match(/S
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1e8 });
 
 // Data that makes one update step stop with an error, by the data version it leads to. Add a line for every new step.
-const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"], [8, "s.settings.features.statements='unexpected'"], [9, "s.settings.features.interest='unexpected'"], [10, "s.debts=[{id:'unexpected'}]"], [11, "s.plans=[{id:'unexpected'}]"], [12, "s.cash={unexpected:true}"], [13, "s.settings.features.protect='unexpected'"]];
+const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"], [8, "s.settings.features.statements='unexpected'"], [9, "s.settings.features.interest='unexpected'"], [10, "s.debts=[{id:'unexpected'}]"], [11, "s.plans=[{id:'unexpected'}]"], [12, "s.cash={unexpected:true}"], [13, "s.settings.features.protect='unexpected'"], [14, "s.settings.quickAmounts='unexpected'"]];
 
 // Old versions are unpacked before any browser opens: this blocks the script, and a waiting browser would seem not to start.
 const temporary = mkdtempSync(join(tmpdir(), 'budget-old-'));
@@ -76,7 +76,7 @@ async function check({ version, state, backup, passcode }, old, port) {
       const tap=async(s)=>{q(s).click();await w(120)};q('#tabs [data-to=settings]').click();await w(120);await tap('[data-to=help]');const all=()=>document.querySelectorAll('#help-results .row').length;const n=all();
       const box=q('[data-help]');box.value='rent';box.dispatchEvent(new Event('input',{bubbles:true}));const few=all();await tap('[data-to="help/bill"]');const page=q('ol.steps').children.length;
       await tap('[data-to=help]');const kept=q('[data-help]').value==='rent'&&all()===few;await tap('[data-to=settings].link');await tap('[data-to=help]');
-      return n===30&&few>0&&few<9&&page===6&&kept&&all()===30&&await db()===was`));
+      return n===31&&few>0&&few<9&&page===6&&kept&&all()===31&&await db()===was`));
 
     await run(buy('Bought after the update'));
     const after = await run(`${readAll}return all()`);
@@ -91,6 +91,7 @@ async function check({ version, state, backup, passcode }, old, port) {
     const cashOf = ({ cash, settings: { features: f } }) => [cash ?? { start: 'bank', moves: [], checklists: [] }, ...['cash', 'checklist', 'totals'].map((k) => f[k] ?? false)];
     ok('cash and bank is as it was, or starts off and empty', same(cashOf(after.state), cashOf(before.state)));
     ok('protected envelopes are as they were, or start off', after.state.settings.features.protect === (before.state.settings.features.protect ?? false));
+    ok('add or take out money is as it was, or starts off with its own quick amounts', same([after.state.settings.features.inout, after.state.settings.quickAmounts], [before.state.settings.features.inout ?? false, before.state.settings.quickAmounts ?? [500, 1000, 2000, 5000, 10000]]));
     ok('envelopes, payouts and categories are untouched', same(after.state.envelopes.map((e) => ({ ...e, balanceCents: e.balanceCents - (e.id === added.envelopeId ? added.amountCents : 0) })), before.state.envelopes)
       && same([after.state.scheduledPayouts, after.state.categories, after.state.quickAdds], [before.state.scheduledPayouts, before.state.categories, before.state.quickAdds ?? []]));
     const lost = Object.entries(before.state.settings).filter(([k, v]) => !['reset', 'features'].includes(k) && !same(after.state.settings[k], v)).map(([k]) => k);

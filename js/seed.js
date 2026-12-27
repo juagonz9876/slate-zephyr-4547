@@ -1,6 +1,6 @@
 // What a new budget starts with. Nobody's real amounts belong here: they are typed on the phone during setup.
 
-import { BudgetError, SCHEMA_VERSION, newCushion, newId, savePayout, startReset } from './engine.js';
+import { BudgetError, QUICK_AMOUNTS, SCHEMA_VERSION, newCushion, newId, savePayout, startReset } from './engine.js';
 import { defaultLook } from './theme.js';
 
 export const COLORS = ['#5b9dff', '#35c08a', '#f2a03d', '#b48cff', '#ff7a6b', '#3fc4d6', '#f06fae', '#c3cf4a', '#a8b0bd', '#e0b15c'];
@@ -85,7 +85,8 @@ export function newBudget(today, {
       spendingEnvelopeId: ids.spending ?? null,
       weekStartsOn,
       paySchedule,
-      features: { payday: on('payday'), payouts: on('payouts'), weekly: on('weekly'), reset: on('weekly') && on('reset'), lending: false, statements: false, interest: false, owing: false, payoff: false, cash: false, checklist: false, totals: false, protect: false },
+      features: { payday: on('payday'), payouts: on('payouts'), weekly: on('weekly'), reset: on('weekly') && on('reset'), lending: false, statements: false, interest: false, owing: false, payoff: false, cash: false, checklist: false, totals: false, protect: false, inout: false },
+      quickAmounts: [...QUICK_AMOUNTS],
       reset: {
         mode: reset.mode ?? 'all', amountCents: reset.amountCents ?? 0,
         to: reset.to === 'leave' ? 'leave' : (reset.to !== 'spending' && ids[reset.to]) || 'ask', handledWeek: null,

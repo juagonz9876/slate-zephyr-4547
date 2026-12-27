@@ -42,5 +42,5 @@ export function help(id, search) {
     ${x.about ? h`<p class="help-about">${x.about}</p>` : ''}
     ${x.feature ? h`<div class="notice"><strong>${words.turnOn}</strong><br>${show(howOn(x))}</div>` : ''}
     <ol class="card steps">${x.steps.map((step) => h`<li>${show(step)}</li>`)}</ol>
-    ${x.notes ? h`<h2>${words.goodToKnow}</h2><ul class="card notes">${x.notes.map((note) => h`<li>${show(note)}</li>`)}</ul>` : ''}`;
+    ${x.notes ? h`<h2>${words.goodToKnow}</h2><ul class="card notes">${x.notes.map((note) => h`<li>${show(note)}</li>`)}</ul>` : ''}${x.see ? h`<ul class="rows" style="margin-top:16px">${x.see.map((other) => link(topics.find((y) => y.id === other)))}</ul>` : ''}`;
 }

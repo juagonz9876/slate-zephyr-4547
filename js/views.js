@@ -17,6 +17,7 @@ import { totalOnPlans } from './plans.js';
 import { lentOut, owedOn } from './tabs.js';
 import { newKept, notesOf } from './cash.js';
 import { cashMoves, checklistLink, checklistNotices, keptField, moveButton, noteText, noteTitle, placeField, placeWord, splitLine, totalButton } from './cash-views.js';
+import { inOutButton, quickAmountRow, undoAllPart } from './in-out.js';
 import { t } from './text.js';
 
 export const option = (value, label, selected) => h`<option value="${value}" ${value === selected ? h`selected` : ''}>${label}</option>`;
@@ -36,7 +37,7 @@ export const tabBar = (state, route) => h`${TABS.filter(([id]) => id !== 'payday
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>${label}
   </button>`)}`;
 
-const icon = (env) => h`<span class="icon" style="--c:${env.color}" aria-hidden="true">${env.icon}</span>`;
+export const icon = (env) => h`<span class="icon" style="--c:${env.color}" aria-hidden="true">${env.icon}</span>`;
 
 /** Paychecks and money added get a plus. Everything else shows its envelope. */
 const entryIcon = (env, entry) => (['deposit', 'payday'].includes(entry.type)
@@ -123,7 +124,7 @@ export function home(state, today) {
     <section class="hero">
       ${envelopes.length ? h`${leftHero(state, today)}
         <div class="pair even"><button class="btn main" data-act="purchase">Add purchase</button>
-          <button class="btn" data-act="afford">Can I afford this?</button></div>
+          <button class="btn" data-act="afford">Can I afford this?</button></div>${hasFeature(state, 'inout') ? inOutButton() : ''}
         ${quickButtons(state)}
         ${owing.length > 1 ? h`<div class="pair even">${owing.slice(0, 2)}</div>${owing.slice(2)}` : owing}${hasFeature(state, 'totals') ? totalButton() : ''}` : h`<h1>Home</h1>${oweOn || plansOn ? owing : ''}`}
     </section>
@@ -379,7 +380,7 @@ function envelopeSettings(state) {
       <button class="move" data-act="reorder-quick" data-id="${q.id}" data-dir="-1" aria-label="Move ${q.name} up" ${i === 0 ? h`disabled` : ''}>↑</button>
       <button class="move" data-act="reorder-quick" data-id="${q.id}" data-dir="1" aria-label="Move ${q.name} down" ${i === state.quickAdds.length - 1 ? h`disabled` : ''}>↓</button></li>`; })}</ul>`
       : h`<p class="muted small" style="margin-bottom:10px">Save a purchase you make often, and add it from Home with one tap.</p>`}
-    ${active.length ? h`<button class="btn" data-act="edit-quick">Add quick-add button</button>` : h`<div class="card muted">Add an envelope first.</div>`}
+    ${active.length ? h`<button class="btn" data-act="edit-quick">Add quick-add button</button>` : h`<div class="card muted">Add an envelope first.</div>`}${hasFeature(state, 'inout') ? quickAmountRow(state) : ''}
 
     <div class="card" style="margin-top:24px">${spendingFrom(state)}</div>
 
@@ -619,7 +620,7 @@ export function entrySheet(state, entry, today) {
       ${canChangeEnvelope(entry) ? placeField(state, entry.envelopeId, { incoming: entry.type === 'deposit', entry }) : ''}
       ${entry.type === 'purchase' ? categoryField(state, entry.categoryId) : ''}${dateField(entry.date, today)}
       ${entry.type === 'payday' ? h`<p class="muted small">This changes only ${env.name}. To redo the whole paycheck, use Undo on the Payday tab.</p>` : ''}
-      ${finish('Save changes')}${remove}`}
+      ${finish('Save changes')}${remove}${hasFeature(state, 'inout') ? undoAllPart(state, entry) : ''}`}
     ${earlier}`;
 }
 

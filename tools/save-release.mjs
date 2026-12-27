@@ -110,6 +110,15 @@ if (B.leavingProtected) { // protected envelopes exist since 1.16.0
   B.setFeature(s, 'protect', true, DAY);
   B.saveEnvelope(s, 'env-business', { ...B.getEnvelope(s, 'env-business'), protected: true });
 }
+if (B.moveSeveral) { // "Add or take out money" exists since 1.19.0
+  B.setFeature(s, 'inout', true, DAY);
+  B.setQuickAmounts(s, [700, 2500]);
+  const list = (cents) => ['env-savings', 'env-spending', 'env-bills'].map((envelopeId) => ({ envelopeId, amountCents: cents }));
+  const [a, b] = B.moveSeveral(s, { dir: 'in', amounts: list(900), date: DAY, today: DAY, note: 'Together' });
+  B.editEntry(s, a.id, { amountCents: 800, date: DAY, note: 'Together', envelopeId: a.envelopeId, today: DAY });
+  B.voidEntry(s, b.id);
+  B.moveSeveral(s, { dir: 'out', amounts: list(100), date: DAY, today: DAY });
+}
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);
 B.checkState(s);

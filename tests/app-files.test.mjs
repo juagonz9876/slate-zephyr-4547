@@ -81,7 +81,7 @@ const everything = (s) => [V.tabBar(s, 'home'), V.home(s, day), V.spending(s, { 
   ...s.envelopes.flatMap((e) => [V.envelope(s, e.id, day, 9), V.envelopeSheet(s, e, [], [])])].join('');
 
 test('screens show nothing about features that are off', () => {
-  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed)\b/i, statements: /statement/i, interest: /interest/i, owing: /I owe/, payoff: /payoff/i, cash: /in hand|in the bank|normally kept/i, checklist: /checklist/i, totals: /total money/i, protect: /protected/i };
+  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed)\b/i, statements: /statement/i, interest: /interest/i, owing: /I owe/, payoff: /payoff/i, cash: /in hand|in the bank|normally kept/i, checklist: /checklist/i, totals: /total money/i, protect: /protected/i, inout: /add or take out|quick amounts|several at once/i };
   for (const keys of [['savings'], ['savings', 'spending'], ['food', 'business', 'bills']]) {
     const envelopes = keys.map((key) => ({ key }));
     for (const [feature, word] of Object.entries(words)) {
@@ -91,7 +91,7 @@ test('screens show nothing about features that are off', () => {
         continue;
       }
       if (feature === 'checklist') continue; // it shows once a paycheck is saved, checked in cash.test.mjs
-      if (['lending', 'owing', 'payoff', 'cash', 'totals', 'protect'].includes(feature)) { // it is turned on in Settings, never during setup
+      if (['lending', 'owing', 'payoff', 'cash', 'totals', 'protect', 'inout'].includes(feature)) { // it is turned on in Settings, never during setup
         const s = newBudget(day, { envelopes, features: others });
         assert.doesNotMatch(everything(s), word);
         B.setFeature(s, feature, true, day);

@@ -26,11 +26,12 @@ import { notesOf } from './cash.js';
 import { tabActions } from './tab-actions.js';
 import { owedToMe, personTab } from './tab-views.js';
 import { tabEntryOf } from './tabs.js';
+import { inOutActions } from './in-out.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults } from './help.js';
 
-const VERSION = '1.18.0';
+const VERSION = '1.19.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -229,6 +230,8 @@ function render() {
     plan: () => B.hasFeature(state, 'payoff') && planPage(state, id, today),
     checklist: () => B.hasFeature(state, 'checklist') && checklistPage(state, id, today),
     total: () => B.hasFeature(state, 'totals') && totalPage(state, today),
+    'add-or-take-out': () => B.hasFeature(state, 'inout') && inOut.one(),
+    'several-at-once': () => B.hasFeature(state, 'inout') && inOut.several(),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
     help: () => help(id, helpSearch),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
@@ -239,7 +242,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', plans: 'home', plan: 'home', checklist: 'payday', total: 'home', appearance: 'settings', help: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', plans: 'home', plan: 'home', checklist: 'payday', total: 'home', 'add-or-take-out': 'home', 'several-at-once': 'home', appearance: 'settings', help: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -353,6 +356,7 @@ function lock(takenOver = false) {
   payForm = newPayForm();
   Object.assign(filter, noFilter);
   lending.startOver();
+  inOut.startOver();
   closeSheet();
   sheet.innerHTML = '';
   $('#toast').textContent = '';
@@ -923,7 +927,8 @@ const lending = tabActions({ budget: () => state, today: () => today, openSheet,
 const shared = { budget: () => state, today: () => today, go, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut };
 const payoff = planActions(shared);
 const cash = cashActions({ ...shared, commit, render, toast, notesFrom: (change) => notesOf(tried(change)) });
-Object.assign(actions, lending.actions, debtActions(shared), payoff.actions, cash.actions);
+const inOut = inOutActions({ ...shared, render, cashNotes });
+Object.assign(actions, lending.actions, debtActions(shared), payoff.actions, cash.actions, inOut.actions);
 const losesTabs = () => (state?.people.length ? t.losesTabs(state.people.length) : '') + (state?.debts.length ? t.debts.loses(state.debts.length) : '')
   + (state?.plans.length ? t.plans.loses(state.plans.length) : '');
 
@@ -1040,6 +1045,7 @@ const forms = {
     showPlan();
   },
   sheet: (data) => onSheetSubmit?.(data),
+  ...inOut.forms,
 };
 
 // ---------- Listening ----------
@@ -1090,6 +1096,7 @@ document.addEventListener('input', (event) => {
   }
   if (event.target.form?.querySelector('#cover-preview')) lending.preview(); // the date counts too: it decides how much interest is owed
   if (event.target.form?.querySelector('#plan-answer')) payoff.typed(event.target);
+  if (event.target.form?.dataset.form?.startsWith('in-out')) inOut.typed(event.target);
   if ('rateForm' in event.target.dataset) lending.rateTyped(event.target.form);
   if ('help' in event.target.dataset) {
     helpSearch = event.target.value;

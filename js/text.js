@@ -30,6 +30,7 @@ export const TEXT = {
         [(f) => f.payoff, () => 'One purchase, paid off by a date'],
         [(f) => f.cash, (f) => `With ${f.checklist} and ${f.totals}`],
         [(f) => f.protect, () => 'A warning before money leaves'],
+        [(f) => f.inout, () => 'One envelope, or several at once'],
         [() => 'For paydays and bills', (f) => `${f.payday}, ${f.cushion}, ${f.payouts}, ${f.weekly}, ${f.reset}`],
       ],
       extrasEnd: 'Help and What’s new are in Settings.',
@@ -635,6 +636,63 @@ export const TEXT = {
       leaves: (envelope, amount, before, after) => `${envelope} is protected. ${amount} would leave it. It has ${before} now and would end at ${after}.`,
     },
 
+    // "Add or take out money": one screen for one envelope, and one for several
+    inOut: {
+      feature: ['Add or take out money', 'One button on Home to add or take out money, with quick amounts, from one envelope or several at once.'],
+      what: 'What do you want to do?',
+      dir: { in: 'Add money', out: 'Take money out' },
+      which: 'Which envelope?',
+      howMuch: 'How much?',
+      amount: 'Amount',
+      noteAndDate: 'Note and date',
+      noteOptional: 'Note (optional)',
+      needs: { note: 'Note', reason: 'Reason' },
+      bought: 'Bought something? This won’t count in Spending.',
+      addPurchase: 'Add purchase',
+      confirm: { in: (amount, name) => `Add ${amount} to ${name}`, out: (amount, name) => `Take ${amount} from ${name}` },
+      goesTo: (name, amount) => `${name} goes to ${amount}.`,
+      saved: { in: (amount, name) => `${amount} added to ${name}`, out: (amount, name) => `${amount} taken from ${name}` },
+
+      several: 'Several at once',
+      back: '‹ Add or take out money',
+      about: {
+        in: 'Every box adds money. Leave a box empty to skip that envelope. To take money out, pick it above.',
+        out: 'Every box takes money out. Leave a box empty to skip that envelope. To add money, pick it above.',
+      },
+      places: 'Each envelope uses the place it is normally kept in: cash or bank.',
+      becomes: (before, after) => `${before} → ${after}`,
+      confirmSeveral: {
+        in: (total, count) => `Add ${total} to ${count === 1 ? '1 envelope' : `${count} envelopes`}`,
+        out: (total, count) => `Take ${total} from ${count === 1 ? '1 envelope' : `${count} envelopes`}`,
+      },
+      savedSeveral: {
+        in: (total, count) => `${total} added to ${count === 1 ? '1 envelope' : `${count} envelopes`}`,
+        out: (total, count) => `${total} taken from ${count === 1 ? '1 envelope' : `${count} envelopes`}`,
+      },
+
+      together: (count) => `Saved together. ${count} entries from that save still count.`,
+      undoAll: 'Undo all',
+      undoTitle: (count) => `Undo all ${count} entries?`,
+      undoAbout: 'They stay in history, marked deleted, and you can bring them back.',
+      undone: (count) => `${count} entries undone`,
+
+      quickAmounts: 'Quick amounts',
+      quickAbout: 'The buttons on Add or take out money. Tap to change them.',
+      quickHelp: 'Type up to 6 amounts. Leave a box empty to have fewer buttons.',
+      quickNumber: (n) => `Quick amount ${n}`,
+      changed: 'Quick amounts saved',
+
+      errors: {
+        choose: 'Choose an envelope.',
+        amount: 'Enter an amount above $0.00, like 12.50.',
+        box: (name) => `Enter an amount above $0.00 for ${name}, like 12.50, or leave it empty.`,
+        none: 'Type an amount for at least one envelope.',
+        twice: 'Each envelope can be in the list only once.',
+        quickNone: 'Keep at least one quick amount.',
+        quick: 'Enter different amounts above $0.00, like 12.50.',
+      },
+    },
+
     // The help guide, opened from Settings. Words between ** are the exact names of buttons, fields and pages: a test looks for each one in the app.
     // Titles of feature topics, and how to turn them on, are made from the app's own feature names. `words` are extra words for the search.
     // Every feature in FEATURES (js/gate.js) needs a topic with its id in `feature`. A test checks. The names of the iPhone's own buttons are not marked.
@@ -688,7 +746,15 @@ export const TEXT = {
             steps: ['On Home, tap the envelope.', 'To put money in, tap **Add money**, type the amount and tap **Add money** again.',
               'To take some out, tap **Take money out**, type the amount and tap **Take money out** again.',
               'To move some, tap **Move to another envelope**. Check **From** and **To**, type the amount and tap **Move money**.'],
-            notes: ['Moving money never changes how much you have in all.', 'Some envelopes ask for a note or a reason. You choose that under **Taking money out** when you change the envelope.'] },
+            notes: ['Moving money never changes how much you have in all.', 'Some envelopes ask for a note or a reason. You choose that under **Taking money out** when you change the envelope.'], see: ['in-out'] },
+          { id: 'in-out', feature: 'inout', words: 'deposit withdraw fast quick amount several many all fill bank', about: 'Add or take out money without opening each envelope.',
+            steps: ['On Home, tap **Add or take out money**.', 'Pick **Add money** or **Take money out**, then the envelope.', 'Tap a quick amount, or type one under **Amount**.',
+              'Tap the button at the bottom. It says what it will do, such as Add $20.00 to Food.',
+              'To fill many envelopes, tap **Several at once**, type an amount beside each one and tap the button at the bottom once.'],
+            notes: ['One save on **Several at once** either adds to every envelope or takes out of every one. An empty box is skipped.',
+              'Right after saving, **Undo** takes it all back. Later, tap one of the entries in your history and then **Undo all**.',
+              'To change the quick amounts, open **Envelopes and buttons** in Settings and tap the row under **Quick amounts**.',
+              'If you bought something, use **Add purchase** instead, so it counts in Spending.'] },
           { id: 'fix', title: 'Fix or undo something', words: 'mistake wrong delete edit correct bring back restore entry',
             steps: ['Right after a change, tap **Undo** in the message.', 'Later, tap **Search and history** on Home, then tap the entry.', 'Change what is wrong and tap **Save changes**.',
               'To remove it, tap the red delete button, then **Delete**.', 'To get it back, tap the deleted entry and then **Bring it back**.'],
@@ -821,6 +887,7 @@ export const TEXT = {
       open: (version) => `Version ${version} · What’s new`,
       version: (version) => `Version ${version}`,
       versions: [
+        ['1.19.0', ['Add or take out money from one button on Home, with quick amounts. Turn it on in Settings, under Features.', 'Fill several envelopes with one save, and undo them all together.']],
         ['1.18.0', ['Find step-by-step help for everything in the app, in Settings.', 'Search the help by typing a word.']],
         ['1.17.0', ['The welcome explains the app as it is today. Replay it from Settings, under Start over.']],
         ['1.16.0', ['See what each update changed.', 'Protect an envelope, and get a warning before money leaves it.']],
