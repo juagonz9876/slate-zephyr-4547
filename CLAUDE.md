@@ -22,6 +22,7 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
+    It does the same with 1.16.0, once with saved data and once with every optional feature off. Only the welcome, the version number and What's new may differ.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -66,7 +67,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/store.js` | Saves the records in IndexedDB. Its comments list them. |
 | `js/theme.js` | Themes and colors, and the math that keeps text readable |
 | `js/photo.js` | Shrinks and cleans a chosen photo |
-| `js/welcome.js` | The welcome story and all its words, by language |
+| `js/welcome.js` | The welcome story: its screens and pictures. Its words are in `js/text.js` |
 | `js/gate.js` | Setup and lock screens, feature names, schedule fields |
 | `js/views.js`, `js/html.js` | Data to HTML. `h` escapes every value. |
 | `js/app.js` | Taps, forms, locking, saving, payout catch-up on open |
@@ -140,7 +141,8 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   A new setting goes on one of these pages, never in the menu. A test lists what belongs on each.
 - An envelope's page has "Change", which opens the same form as Settings. A person's page shows Record a payment, Lend more, Make a statement and Interest. Write off and Change name are behind More, which names what is inside it.
 - Welcome story: at most four screens, shown before setup only when there is no saved budget and no `welcomed` record. Settings can
-  replay it. Its words live only in `WELCOME_TEXT`; add a language there. Existing users must never be shown it on their own.
+  replay it. Its words live only in `welcome` in `js/text.js`. Existing users must never be shown it on their own.
+  **Every new optional feature needs one short line in its `extras`** (since 1.17.0). A test compares it with `FEATURES` in `js/gate.js`, and names always come from there.
 - First run: story, lock, then pick-and-mix setup. A strong passcode also needs an encrypted backup before anything is saved.
 - Backup reminder: `backupDue()`. Lock and reminder settings belong to the device, so a restore keeps the device's own.
 - Setup is one form: tick suggested envelopes or add your own, then turn on extras. At least one envelope is needed, but
@@ -188,5 +190,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Payoff plans (built, 1.14.0):** a calculator and payment tracking for one purchase with a deadline. No interest.
 - **Cash and bank (built, 1.15.0):** the split per envelope, the payday checklist and Total money.
 - **Protected envelopes and What's new (built, 1.16.0):** a warning before money leaves a marked envelope, and a list of what each version changed.
+- **Updated welcome (built, 1.17.0):** the welcome matches the current app. No change to saved data.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

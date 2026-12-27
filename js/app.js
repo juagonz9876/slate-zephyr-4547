@@ -29,7 +29,7 @@ import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.16.0';
+const VERSION = '1.17.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');

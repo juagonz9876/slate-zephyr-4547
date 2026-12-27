@@ -58,6 +58,7 @@ async function check({ version, state, backup, passcode }, old, port) {
     await load();
     ok('after the update it still asks for the same passcode, with no welcome story', await run(`return q('h1').textContent==='Budget is locked'&&!q('.story')`));
     await run(unlock);
+    ok('unlocking opens Home, with no welcome story', await run(`return !q('.story')&&/Left to spend/.test(q('h1').textContent)`));
     ok('the new version is running', await run(`await go('settings');return /Version ${versionIn(root).replaceAll('.', '\\.')}/.test(txt())`));
     const shown = `await go('home');return [...document.querySelectorAll('.envelope .amount')].map(e=>e.textContent).join()`;
     const money = (cents) => `${cents < 0 ? '−' : ''}$${(Math.abs(cents) / 100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ',')}`;
@@ -66,6 +67,10 @@ async function check({ version, state, backup, passcode }, old, port) {
     ok('every balance is the same on screen', now === expected || [expected, now]);
     ok('looking around did not rewrite the saved data', await run(`return JSON.stringify(await get('vault'))===${JSON.stringify(before.raw)}`));
     if (hasPhotos) ok('the photo and theme are back', await run(`await until(()=>q('#backdrop').classList.contains('photo'));return document.documentElement.classList.contains('light')`));
+
+    ok('the welcome can be replayed from Settings, and saves nothing', await run(`const seen=[];await go('home');q('#tabs [data-to=settings]').click();await w(150);q('[data-to="settings/start-over"]').click();await w(150);q('[data-act=story-replay]').click();await w(150);
+      for(;;){seen.push(q('.story').dataset.story);const next=q('.story .btn.main');next.click();await w(150);if(!q('.story'))break}
+      return seen.join()==='0,1,2,3'&&location.hash==='#settings/start-over'&&JSON.stringify(await get('vault'))===${JSON.stringify(before.raw)}`));
 
     await run(buy('Bought after the update'));
     const after = await run(`${readAll}return all()`);
@@ -117,8 +122,47 @@ async function check({ version, state, backup, passcode }, old, port) {
   return results;
 }
 
+/** A new person, from the welcome to Home, with each kind of lock. Counts every tap in the app, also the ones into a passcode field. */
+async function newPerson(port) {
+  const results = [];
+  const ok = (name, value) => results.push([value === true, `new user: ${name}`, value]);
+  const server = await serve(root, port);
+  const page = await openBrowser(`http://localhost:${port}/`);
+  const { run, load } = page;
+  const taps = {};
+  try {
+    for (const [level, skip] of ['strong', 'short', 'none'].flatMap((l) => [[l, false], [l, true]])) {
+      await load();
+      await run('await wipe()');
+      await load();
+      const secret = { strong: 'made up words here', short: '482915' }[level];
+      const name = `${level}${skip ? ', skipping the welcome' : ''}`;
+      const [count, screens] = await run(`let n=0;const tap=async(s)=>{const el=q(s);if(!el)throw new Error('nothing to tap at '+s);n++;el.click();await w(80)};const seen=[];
+        if(${skip})await tap('.story [data-act=story-end]');else while(q('.story')){seen.push(q('.story').dataset.story);await tap('.story .btn.main')}
+        await until(()=>q('[data-form=first-passcode]'));
+        if('${level}'!=='strong')await tap('[name=level][value=${level}]');
+        if('${level}'!=='none'){await tap('[name=passcode]');fill('#main',{passcode:'${secret}'});await tap('[name=again]');fill('#main',{again:'${secret}'});await tap('[name=understood]')}
+        await tap('[data-form=first-passcode] .btn.main');await until(()=>q('[data-form=setup]'));
+        await tap('[data-act=preset][data-id=simple]');await tap('[data-form=setup] .btn.main');
+        if('${level}'==='strong'){await until(()=>q('[data-act=first-export]'));await tap('[data-act=first-export]');await until(()=>q('[data-act=first-finish]')&&!q('[data-act=first-finish]').disabled);await tap('[data-act=first-finish]')}
+        await until(()=>q('#tabs button'));await w(200);if(!/Left to spend/.test(q('h1').textContent))throw new Error('not on Home');return [n,seen.join()]`);
+      taps[name] = count;
+      ok(`${name}: reaches Home`, screens === (skip ? '' : '0,1,2,3') || screens);
+      await load();
+      ok(`${name}: opening the app again shows no welcome`, await run("await w(200);return !q('.story')"));
+    }
+    ok('the same number of taps as before 1.17.0', JSON.stringify(Object.values(taps)) === '[12,9,11,8,8,5]' || taps);
+    ok('no page errors', page.errors.length === 0 || page.errors);
+  } catch (error) { ok('finished', String(error.stack).slice(0, 700)); } finally {
+    await server.stop();
+    await page.close();
+  }
+  console.table(taps);
+  return results;
+}
+
 const folders = releases.map((r) => checkout(r.commit));
-const results = (await Promise.all(releases.map((r, i) => check(r, folders[i], 8110 + i)))).flat();
+const results = (await Promise.all([newPerson(8109), ...releases.map((r, i) => check(r, folders[i], 8110 + i))])).flat();
 for (const [good, name, value] of results) console.log(good ? 'ok  ' : 'FAIL', name, good ? '' : value);
 const failed = results.filter(([good]) => !good).length;
 console.log(`${results.length - failed} passed, ${failed} failed. Updated to ${versionIn(root)} from ${releases.map((r) => r.version).join(', ')}.`);

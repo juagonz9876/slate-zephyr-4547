@@ -1,10 +1,39 @@
 // Words shown on screen, by language, so the app can be translated later. Everything added since 1.9.0 goes here.
-// The welcome story has its own words in welcome.js. Older screens still have theirs inside them.
+// Older screens still have theirs inside them.
 // To add a language, copy the whole `en` block and translate it. A test checks that nothing is missing.
 
 export const TEXT = {
   en: {
     feature: ['Owed to me', 'Lend or give money from an envelope, and keep track of who owes you.'],
+
+    // The welcome story. `f` holds the names of the app's features, by id, so the story can only name features that exist.
+    // A test fails if a feature in FEATURES (js/gate.js) is missing here: add new ones to `extras`, each in one short line.
+    welcome: {
+      label: 'Welcome',
+      skip: 'Skip',
+      back: 'Back',
+      next: 'Next',
+      start: 'Let’s set it up',
+      done: 'Back to Settings',
+      replay: 'Replay welcome',
+      progress: (step, count) => `Screen ${step} of ${count}`,
+      screens: [
+        ['Your money, in envelopes', 'Give every dollar a job: put it in an envelope, like Savings, Food or Spending Power. You see what’s left in each, so money doesn’t slip away. Change them any time.'],
+        ['Get paid, then spend', 'On payday, add money to your envelopes. When you buy something, record it and pick its envelope. Left to spend on Home shows what you can still spend, from the envelopes you choose.'],
+        ['Extras, when you want them', 'These are off until you turn them on in Settings, under Features.'],
+        ['Yours alone', 'No accounts, no sign-up, no one watching. Your numbers are stored on this phone. Save a backup now and then, because nobody else can recover them for you.'],
+      ],
+      extrasOn: 2, // the screen with the list, counted from 0
+      extras: [
+        [(f) => f.lending, (f) => `Lending, gifts, ${f.statements}, ${f.interest}`],
+        [(f) => f.owing, () => 'Debts you are paying back'],
+        [(f) => f.payoff, () => 'One purchase, paid off by a date'],
+        [(f) => f.cash, (f) => `With ${f.checklist} and ${f.totals}`],
+        [(f) => f.protect, () => 'A warning before money leaves'],
+        [() => 'For paydays and bills', (f) => `${f.payday}, ${f.cushion}, ${f.payouts}, ${f.weekly}, ${f.reset}`],
+      ],
+      extrasEnd: 'What’s new, at the bottom of Settings, lists every update.',
+    },
 
     // Kinds of history entries, for search and rows
     types: { lend: 'Lent', repaid: 'Paid back', interest: 'Interest', gift: 'Gift', borrowed: 'Borrowed', debt: 'Debt payment', plan: 'Plan payment' },
@@ -612,6 +641,7 @@ export const TEXT = {
       open: (version) => `Version ${version} · What’s new`,
       version: (version) => `Version ${version}`,
       versions: [
+        ['1.17.0', ['The welcome explains the app as it is today. Replay it from Settings, under Start over.']],
         ['1.16.0', ['See what each update changed.', 'Protect an envelope, and get a warning before money leaves it.']],
         ['1.15.0', ['See how much of each envelope is cash and how much is in the bank.', 'Use a checklist after payday.', 'See your total money in one place.']],
         ['1.14.0', ['Plan how to pay off one purchase by a date, and track the payments.']],
