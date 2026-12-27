@@ -16,7 +16,14 @@ const monthNamed = (word) => (word.length < 3 ? -1 : say.months.findIndex((m, i)
 /** Splits what was typed into words, keeping "dec 18" together so it means the date and not an amount of $18. */
 function readQuery(text) {
   const dates = [];
-  const rest = plain(text).replace(/,(?!\d)/g, ' ').replace(/\b([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?![\w.,/$-])/g, (all, word, day) => {
+  const typed = plain(text).replace(/,(?!\d)/g, ' ');
+  const dayFirst = !say.dayFirst ? typed : typed.replace(/(?<![\w.,/$-])(\d{1,2})\s+(?:de\s+)?([a-z]+)\.?(?:\s+de(?=\s+\d{4}\b))?(?![\w.,/$-])/g, (all, day, word) => {
+    const month = monthNamed(word);
+    if (month < 0 || day < 1 || day > 31) return all;
+    dates.push({ month: month + 1, day: Number(day), text: all });
+    return ' ';
+  });
+  const rest = dayFirst.replace(/\b([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?![\w.,/$-])/g, (all, word, day) => {
     const month = monthNamed(word);
     if (month < 0 || day < 1 || day > 31) return all;
     dates.push({ month: month + 1, day: Number(day), text: all });
@@ -37,7 +44,8 @@ function matchesDate(word, iso) {
   const slashed = word.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/);
   if (!slashed) return (/^\d{4}$/.test(word) && iso.startsWith(word)) || (/^\d{4}-[\d-]*$/.test(word) && iso.startsWith(word));
   const [year, month, day] = iso.split('-').map(Number);
-  return Number(slashed[1]) === month && Number(slashed[2]) === day && (!slashed[3] || String(year).endsWith(slashed[3]));
+  const [first, second] = say.dayFirst ? [day, month] : [month, day];
+  return Number(slashed[1]) === first && Number(slashed[2]) === second && (!slashed[3] || String(year).endsWith(slashed[3]));
 }
 
 /** Returns a test for history entries. An empty search matches everything. */

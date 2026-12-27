@@ -6,7 +6,7 @@ import { SUGGESTED } from '../js/seed.js';
 import { newBudget } from '../js/seed.js';
 import { FEATURES } from '../js/gate.js';
 import { TEXT } from '../js/text.js';
-import { STEPS, swipeStep, welcomeScreen, welcomeText } from '../js/welcome.js';
+import { STEPS, swipeStep, welcomeScreen } from '../js/welcome.js';
 import { sampleState } from './sample.mjs';
 
 const screens = (options) => Array.from({ length: STEPS }, (_, i) => String(welcomeScreen(i, options)));
@@ -25,15 +25,13 @@ test('welcome: at most four screens, each with Skip, a way forward, and a pictur
   assert.match(screens({ replay: true }).at(-1), /Back to Settings/);
 });
 
-test('welcome: the words live in one place, and every language has all of them', () => {
+test('welcome: the words live in one place, and there is a pair for each screen', () => {
   const code = readFileSync(new URL('../js/welcome.js', import.meta.url), 'utf8');
   assert.doesNotMatch(code.slice(code.indexOf('export function welcomeScreen')).replaceAll('=>', ''), />\s*[A-Za-z]{2,}/); // no loose words in the screens
   assert.doesNotMatch(code, /screens: \[/);
   for (const [language, { welcome: words }] of Object.entries(TEXT)) {
     assert.ok(words.screens.length === STEPS && words.screens.every((s) => s.length === 2 && s.every(Boolean)), language);
   }
-  assert.equal(welcomeText('xx'), TEXT.en.welcome);
-  assert.equal(welcomeText('en-x-made-up'), TEXT.en.welcome);
 });
 
 test('welcome: short, with no amounts, and it names envelopes that setup really offers', () => {

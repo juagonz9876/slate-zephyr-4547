@@ -76,7 +76,14 @@ async function check({ version, state, backup, passcode }, old, port) {
       const tap=async(s)=>{q(s).click();await w(120)};q('#tabs [data-to=settings]').click();await w(120);await tap('[data-to=help]');const all=()=>document.querySelectorAll('#help-results .row').length;const n=all();
       const box=q('[data-help]');box.value='rent';box.dispatchEvent(new Event('input',{bubbles:true}));const few=all();await tap('[data-to="help/bill"]');const page=q('ol.steps').children.length;
       await tap('[data-to=help]');const kept=q('[data-help]').value==='rent'&&all()===few;await tap('[data-to=settings].link');await tap('[data-to=help]');
-      return n===31&&few>0&&few<9&&page===6&&kept&&all()===31&&await db()===was`));
+      return n===32&&few>0&&few<9&&page===6&&kept&&all()===32&&await db()===was`));
+
+    // The same data opened in Spanish and back, with nothing in it changed.
+    const speak = async (to) => { await run(`await put('language','${to}')`); await load(); await run(unlock); };
+    await speak('es');
+    ok('it opens in Spanish with the same balances, and the saved data is not touched', await run(`const same=await (async()=>{${shown}})();if(same!==${JSON.stringify(now)}||!/Disponible para gastar/.test(txt()))return same;for(const p of ['payday','spending','history','settings','settings/features','help'])await go(p);return document.documentElement.lang==='es'&&JSON.stringify(await get('vault'))===${JSON.stringify(before.raw)}`));
+    await speak('en');
+    ok('and back in English, still the same', await run(`return JSON.stringify(await get('vault'))===${JSON.stringify(before.raw)}&&/Left to spend/.test(txt())`));
 
     await run(buy('Bought after the update'));
     const after = await run(`${readAll}return all()`);
@@ -116,11 +123,12 @@ async function check({ version, state, backup, passcode }, old, port) {
     // An update that can't work must leave everything as it is.
     const problems = [['data from a newer version', 's.schemaVersion=99']];
     if (state.schemaVersion < SCHEMA_VERSION) problems.push(['an update that finds a wrong balance', 's.envelopes[0].balanceCents+=1'], ...FORCED.filter(([before]) => state.schemaVersion < before).map(([before, damage]) => [`the update step to data version ${before}, forced to fail`, damage]));
-    for (const [what, damage] of problems) {
-      const kept = await run(`const V=await import('/js/vault.js');const s=${JSON.stringify(state)};${damage};await wipe();const b=await V.seal(JSON.stringify(s),await V.createKey('${passcode}'));await put('vault',b);return JSON.stringify(b)`);
+    for (const language of ['en', 'es']) for (const [what, damage] of problems) {
+      const says = { en: ['data is safe', 'Nothing was changed or deleted'], es: ['datos están a salvo', 'No se cambió ni se borró nada'] }[language];
+      const kept = await run(`const V=await import('/js/vault.js');const s=${JSON.stringify(state)};${damage};await wipe();const b=await V.seal(JSON.stringify(s),await V.createKey('${passcode}'));await put('vault',b);await put('language','${language}');return JSON.stringify(b)`);
       await load();
-      ok(`${what}: a clear message, and nothing is overwritten`, await run(`q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>/data is safe/.test(q('h1').textContent));await w(200);
-        return JSON.stringify(await get('vault'))===${JSON.stringify(kept)}&&/Nothing was changed or deleted/.test(txt())&&!!q('[data-act=save-original]')`));
+      ok(`${what}${language === 'es' ? ', in Spanish' : ''}: a clear message, and nothing is overwritten`, await run(`q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>/${says[0]}/.test(q('h1').textContent));await w(200);
+        return JSON.stringify(await get('vault'))===${JSON.stringify(kept)}&&/${says[1]}/.test(txt())&&!!q('[data-act=save-original]')`));
     }
   } catch (error) { ok('finished', String(error.stack).slice(0, 700)); } finally {
     await server.stop();

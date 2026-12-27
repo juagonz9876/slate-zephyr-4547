@@ -4,6 +4,7 @@
 //   attempts  how many wrong passcodes were tried, and when
 //   open      the key, while "Lock again after" keeps the app unlocked. It can be used here but not copied out as text.
 //   welcomed  true once the welcome story was finished or skipped. It is not part of the budget.
+//   language  'en' or 'es', once one was chosen. Nothing means English. It belongs to the phone, so a restore or Start over leaves it alone.
 //   deviceKey the key itself, only when "No passcode" is chosen
 //   backupKey a key that can make backup files but not open them, for short passcodes and "No passcode"
 

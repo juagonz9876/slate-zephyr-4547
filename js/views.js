@@ -3,7 +3,6 @@
 import { fill, h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import { WEEKDAYS, addDays, describeSchedule, nextPayday, shortDate, showDate } from './dates.js';
-import { welcomeText } from './welcome.js';
 import { FEATURES, LEFTOVER_CHOICES, LEVELS, lockAfterField, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
 import { MAX_DIM, MODES, THEMES, lookColors } from './theme.js';
 import { TYPE, entryLabel, findEntries, matcher, moveLabel } from './search.js';
@@ -18,7 +17,7 @@ import { lentOut, owedOn } from './tabs.js';
 import { newKept, notesOf } from './cash.js';
 import { cashMoves, checklistLink, checklistNotices, keptField, moveButton, noteText, noteTitle, placeField, placeWord, splitLine, totalButton } from './cash-views.js';
 import { inOutButton, quickAmountRow, undoAllPart } from './in-out.js';
-import { t } from './text.js';
+import { language, t } from './text.js';
 
 export const option = (value, label, selected) => h`<option value="${value}" ${value === selected ? h`selected` : ''}>${label}</option>`;
 const range = ({ start, end }) => t.dates.range(shortDate(start), shortDate(end));
@@ -461,7 +460,7 @@ const startOver = (state) => h`<div class="card stack">
         <button class="btn danger" data-act="reset">${t.startOverPage.reset}</button>`}
       <p>${state.isSample ? t.startOverPage.sample : t.startOverPage.again}</p>
       <button class="btn danger" data-act="setup-again">${t.startOverPage.setUpAgain}</button></div>
-    <button class="btn" style="margin-top:24px" data-act="story-replay">${welcomeText().replay}</button>`;
+    <button class="btn" style="margin-top:24px" data-act="story-replay">${t.welcome.replay}</button>`;
 
 /** One of the pages behind the Settings menu, or nothing if there is no such page. */
 export const settingsPage = (state, id, today, level = 'strong') => ({
@@ -469,8 +468,13 @@ export const settingsPage = (state, id, today, level = 'strong') => ({
   features: () => page(t.settings.features[0], featureSettings(state, today)),
   security: () => page(t.settings.security, securitySettings(state, today, level)),
   'start-over': () => page(t.settings.startOver[0], startOver(state)),
+  language: () => page(t.language.title, languages()),
   'whats-new': () => page(t.whatsNew.title, whatsNew()),
 }[id]?.());
+
+const languages = () => h`<div class="card stack"><p>${t.language.about}</p>
+    ${Object.entries(t.language.names).map(([id, name]) => h`<button class="btn" lang="${id}" data-act="language" data-to="${id}" aria-pressed="${String(id === language)}">${name}</button>`)}
+    <p class="muted small">${t.language.stays}</p></div>`;
 
 /** Every version and what it changed, newest first. Only shows words from text.js. */
 const whatsNew = () => t.whatsNew.versions.map(([version, changes]) => h`<h2>${t.whatsNew.version(version)}</h2>
@@ -485,7 +489,7 @@ export function settings(state, today, version) {
       ${row('appearance', t.settings.look, (look.photo ? t.lookPage.nowWithPhoto : t.lookPage.now)(THEMES[look.theme]?.name ?? t.lookPage.custom, MODES[look.mode]))}
       ${row('settings/security', t.settings.security, t.settings.lastBackup(lastBackupAt ? showDate(lastBackupAt, today) : t.never))}
       ${row('settings/start-over', ...t.settings.startOver)}</ul>
-    <ul class="rows" style="margin-top:24px">${row('help', t.help.title, t.help.about)}<li><button class="row" data-act="go" data-to="settings/whats-new"><span class="grow">${t.whatsNew.open(version)}</span><span aria-hidden="true">›</span></button></li></ul>`;
+    <ul class="rows" style="margin-top:24px">${row('help', t.help.title, t.help.about)}${row('settings/language', t.language.title, t.language.names[language])}<li><button class="row" data-act="go" data-to="settings/whats-new"><span class="grow">${t.whatsNew.open(version)}</span><span aria-hidden="true">›</span></button></li></ul>`;
 }
 
 // ---------- Appearance ----------

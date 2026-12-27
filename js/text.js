@@ -1,10 +1,24 @@
-// Every word shown on screen, by language, so the app can be translated later. tests/words.test.mjs fails if a visible word is written
+// Every word shown on screen, in English. The Spanish list is js/text-es.js. tests/words.test.mjs fails if a visible word is written
 // anywhere else, and lists the few exceptions. A blank such as ${amount} is filled in by the screens; `fill` in html.js puts bold amounts in one.
-// To add a language, copy the whole `en` block and translate it. A test checks that nothing is missing.
+// Change or add a text here and in js/text-es.js together. tests/language.test.mjs checks that nothing is missing.
 
 export const TEXT = {
   en: {
+    // The words index.html shows before any code runs, so start.js can put them in another language.
+    opening: 'Opening your envelopes…',
+    mainMenu: 'Main',
+
     feature: ['Owed to me', 'Lend or give money from an envelope, and keep track of who owes you.'],
+
+    language: {
+      title: 'Language / Idioma',
+      names: { en: 'English', es: 'Español' },
+      about: 'Choose a language. The app reopens once, and may ask for your passcode.',
+      stays: 'Your budget stays the same. Names and notes you already saved are not translated.',
+    },
+
+    // Whether "1.234" can be typed as an amount. It is false where people may write thousands that way.
+    threeAfterPoint: true,
 
     // The welcome story. `f` holds the names of the app's features, by id, so the story can only name features that exist.
     // A test fails if a feature in FEATURES (js/gate.js) is missing here: add new ones to `extras`, each in one short line.
@@ -722,6 +736,7 @@ export const TEXT = {
     search: {
       months: ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'],
       september: 'sept',
+      dayFirst: false,
       today: 'today',
       yesterday: 'yesterday',
       deleted: 'deleted canceled',
@@ -1476,6 +1491,9 @@ export const TEXT = {
             steps: ['In **Settings**, open **Look**.', 'Pick a theme.', 'Pick **Dark**, **Light** or **Match device**.', 'To use your own picture, tap **Choose a photo**.',
               'To go back, tap **Reset to default**.'],
             notes: ['Your photo stays on this phone, encrypted.', 'The lock screen always stays plain.'] },
+          { id: 'language', title: 'Change the language', words: 'spanish english espanol ingles idioma translate',
+            steps: ['In **Settings**, tap **Language / Idioma**.', 'Tap **Español** or **English**. The app reopens once in that language.', 'If the app asks, type your passcode.'],
+            notes: ['Your budget stays the same. Names and notes you already saved are not translated.', 'A backup doesn’t hold the language. A new phone starts in English, and you can tap **Español** on its first screen.'] },
         ]],
         ['Payday and budget periods', [
           { id: 'payday', feature: 'payday', words: 'paycheck salary income split wage', about: 'Split each paycheck between your envelopes.',
@@ -1591,6 +1609,7 @@ export const TEXT = {
       open: (version) => `Version ${version} · What’s new`,
       version: (version) => `Version ${version}`,
       versions: [
+        ['1.21.0', ['Use the app in Spanish. Choose it in Settings, under Language / Idioma.']],
         ['1.20.0', ['Behind-the-scenes work on the app’s texts. Nothing you see has changed.']],
         ['1.19.0', ['Add or take out money from one button on Home, with quick amounts. Turn it on in Settings, under Features.', 'Fill several envelopes with one save, and undo them all together.']],
         ['1.18.0', ['Find step-by-step help for everything in the app, in Settings.', 'Search the help by typing a word.']],
@@ -1650,5 +1669,10 @@ export const TEXT = {
   },
 };
 
-export const textFor = (language) => TEXT[String(language).slice(0, 2)] ?? TEXT.en;
-export const t = TEXT.en;
+/** The words in use. Every other file reads them once, while it loads, so only start.js may change them, before it loads the app. */
+export let t = TEXT.en;
+export let language = 'en';
+export function speak(code, words) {
+  language = code;
+  t = words;
+}

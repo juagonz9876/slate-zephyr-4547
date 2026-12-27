@@ -1,6 +1,6 @@
 // Screens shown before the budget opens: first-run setup and the lock screen.
 
-import { t } from './text.js';
+import { language, t } from './text.js';
 import { h } from './html.js';
 import { toInput } from './money.js';
 import { WEEKDAYS, ordinal } from './dates.js';
@@ -56,7 +56,13 @@ export const backupLogin = (level) => h`${account(level === 'backup' ? 'Budget b
 export const blocked = () => h`<h1>${trouble.notSecure}</h1>
   <p>${trouble.notSecureWhy}</p>`;
 
-export const welcome = (restored = false) => h`<h1>${restored ? setupText.restoredTitle : setupText.lockTitle}</h1>
+/** A small link to the other language, written in that language. Only for before there is a budget; later it is in Settings. */
+export function languageLink() {
+  const other = language === 'en' ? 'es' : 'en';
+  return h`<button type="button" class="link" lang="${other}" data-act="language" data-to="${other}">${t.language.names[other]}</button>`;
+}
+
+export const welcome = (restored = false) => h`${restored ? '' : h`<div class="language">${languageLink()}</div>`}<h1>${restored ? setupText.restoredTitle : setupText.lockTitle}</h1>
   <form class="card stack" data-form="first-passcode" novalidate>
     <p>${restored ? setupText.restoredAbout : setupText.lockAbout}</p>
     ${lockFields('strong', !restored)}

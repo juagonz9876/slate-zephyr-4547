@@ -260,6 +260,7 @@ input.amount-box { flex: none; width: 116px !important; font-size: 19px; font-we
   min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabbar) - 44px);
 }
 .story .ends { display: flex; justify-content: space-between; }
+.language { text-align: right; }
 .story .ends .link { min-width: 44px; }
 .story svg { width: 100%; height: clamp(110px, 32dvh, 270px); margin: auto 0; flex: none; }
 .story h1 { margin: 14px 0 8px; font-size: 27px; outline: none; }
@@ -270,6 +271,13 @@ input.amount-box { flex: none; width: 116px !important; font-size: 19px; font-we
 .story .extras strong { font-size: 15px; }
 .story .extras ~ .dots { padding: 10px 0; }
 .story .extras span { font-size: 14px; color: var(--muted); }
+/* Spanish is longer, so on small phones amounts with words may take two lines, and the list of extras is a little tighter. */
+html:lang(es) .num { white-space: normal; }
+@media (max-width: 350px) {
+  html:lang(es) select { padding-left: 8px; padding-right: 26px; background-position: right 8px center; letter-spacing: -.03em; }
+  html:lang(es) .btn { padding-left: 6px; padding-right: 6px; }
+}
+html:lang(es) .story .extras li { padding: 2px 0; }
 .story .dots { display: flex; justify-content: center; gap: 8px; margin: auto 0 0; padding: 16px 0; }
 .dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--muted); opacity: .5; }
 .dots .on { width: 24px; background: var(--link); opacity: 1; }

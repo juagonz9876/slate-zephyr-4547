@@ -22,8 +22,9 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same for 1.18.0 and 1.19.0. For 1.19.0 every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`.
-    It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ.
+    It does the same for 1.18.0, 1.19.0 and 1.20.0. For 1.19.0 and 1.20.0 every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
+    It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ, and the ways to choose a language.
+    Also run `node tools/check-language.mjs`: it uses the app in Spanish and in English side by side, looks for English left behind, measures the fit at four widths, and tries switching, offline use and forced failures. Its parts can run at the same time too.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -60,7 +61,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/cash.js` | Every rule for "Cash and bank", the payday checklist and "Total money", and `verifyCash()` |
 | `js/cash-views.js`, `js/cash-actions.js` | Their screens, forms and buttons, and the "Paid from" field for every other form |
 | `js/pdf.js` | Writes the PDF by hand, with no library |
-| `js/text.js` | Every word the app shows, by language. It imports nothing |
+| `js/start.js` | Runs first: reads the chosen language, sets the words, then opens the app |
+| `js/text.js` | Every English word the app shows, and `speak()`, which sets the language. It imports nothing |
+| `js/text-es.js` | The same texts in Spanish |
 | `js/search.js` | The one search used by History and Spending, and the names of entry types |
 | `js/money.js`, `js/dates.js` | Cents and calendar-date helpers |
 | `js/seed.js` | Suggested envelopes, presets and `newBudget()`, all at $0.00 |
@@ -75,6 +78,8 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/views.js`, `js/html.js` | Data to HTML. `h` escapes every value. `fill` puts HTML, such as a bold amount, into a blank of a text. |
 | `js/app.js` | Taps, forms, locking, saving, payout catch-up on open |
 | `sw.js`, `manifest.json` | Offline use and install |
+| `tests/screens.mjs`, `tests/labels.mjs` | Every screen drawn for a test, and the names of buttons and fields in the app |
+| `tools/tours.mjs` | The taps that `check-off.mjs` and `check-language.mjs` share |
 
 - Balances change only in `addEntry()` and `change()`, so each balance equals the sum of its history. `commit()` refuses to save if not.
 - `editEntry`, `editMove`, `voidEntry` (delete) and `undoChange` all use `change()`, which records the earlier version in `edits`.
@@ -141,6 +146,14 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   - A text is a whole sentence with blanks for names and amounts. Never join pieces of a sentence, and write "week" and "period" out as two texts (`weekOrPeriod()` in `js/views.js` picks one).
   - `notes` in `js/text.js` are saved with the data. Changing one changes what is saved from then on, so leave them alone.
   - `index.html` and `manifest.json` hold their own few words, because they show before any code runs.
+- Spanish (since 1.21.0): **every new or changed text goes in both `js/text.js` and `js/text-es.js`.** `tests/language.test.mjs` fails if one is missing, or if English is left in the Spanish.
+  - English is the default. **The app never picks or changes the language by itself**, and never looks at the phone's language. It is chosen in Settings, or with the small link on the first welcome screen and on the lock choice screen.
+  - The choice is one record, `language`, outside the encrypted budget, because the lock screen needs it. Nobody has one until they choose. It is not in backups, and Restore and Start over keep it. Anything unreadable means English.
+  - Choosing saves the record and opens the app again once. It never touches the budget. Names and notes already saved stay as they were written.
+  - The language code is plain `es`. Never name a dialect or a place. Write to the person as "tú", never "usted". "Budget" and "Budget backup" stay the same in both languages.
+  - The names of features and buttons were agreed with the owner and are listed in `tests/language.test.mjs`. Don't change one, or use a word it rules out, without asking.
+  - "Sobre" means envelope, so avoid it for "about". Amounts look the same in both languages. A typed amount with three digits after a point is refused in Spanish, because it could mean thousands.
+  - Spanish is longer. Shorten the text before changing the layout, and keep any style for it under `html:lang(es)`, so English never moves.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
@@ -153,6 +166,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - `short` and `none` use a separate backup password. Only an encrypt-only key made from it is kept. Backups never use a weak passcode.
 - Settings (since 1.12.0) is a menu of five rows, with Help and the version line below them. `settingsPage()` draws the pages at `settings/envelopes`, `settings/features`, `settings/security` and `settings/start-over`; Look is at `appearance`.
   A new setting goes on one of these pages, never in the menu. A test lists what belongs on each.
+  The one exception is "Language / Idioma" (since 1.21.0), a row between Help and the version line, so someone who can't read the current language still finds it. Its name is the same in both.
 - An envelope's page has "Change", which opens the same form as Settings. A person's page shows Record a payment, Lend more, Make a statement and Interest. Write off and Change name are behind More, which names what is inside it.
 - Welcome story: at most four screens, shown before setup only when there is no saved budget and no `welcomed` record. Settings can
   replay it. Its words live only in `welcome` in `js/text.js`. Existing users must never be shown it on their own.
@@ -205,8 +219,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Cash and bank (built, 1.15.0):** the split per envelope, the payday checklist and Total money.
 - **Protected envelopes and What's new (built, 1.16.0):** a warning before money leaves a marked envelope, and a list of what each version changed.
 - **Updated welcome (built, 1.17.0):** the welcome matches the current app. No change to saved data.
-- **Help guide (built, 1.18.0):** 30 topics in Settings with a search. No change to saved data.
+- **Help guide (built, 1.18.0):** step-by-step topics in Settings with a search. No change to saved data.
 - **Add or take out money (built, 1.19.0):** one button on Home for one envelope or several at once, with quick amounts.
-- **Texts in one place (built, 1.20.0):** all older words moved to `js/text.js`, with nothing visible changed. The first of two steps for optional Spanish. The second needs the owner's approval first.
+- **Texts in one place (built, 1.20.0):** all older words moved to `js/text.js`, with nothing visible changed. The first of two steps for optional Spanish.
+- **Spanish (built, 1.21.0):** the whole app in Spanish, chosen by the person, with its own passphrase words (only words never written with an accent or ñ). No change to saved budgets or backups.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

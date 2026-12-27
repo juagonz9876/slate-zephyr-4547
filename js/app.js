@@ -27,11 +27,11 @@ import { tabActions } from './tab-actions.js';
 import { owedToMe, personTab } from './tab-views.js';
 import { tabEntryOf } from './tabs.js';
 import { inOutActions } from './in-out.js';
-import { t } from './text.js';
+import { language, t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults } from './help.js';
 
-const VERSION = '1.20.0';
+const VERSION = '1.21.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -864,6 +864,18 @@ const actions = {
   lock: () => lock(),
   'open-here': () => openOrLock(),
   'try-again': () => location.reload(),
+  // The words are read while the app loads, so it reopens once. The budget itself is not touched.
+  async language({ to }) {
+    if (to === language) { go('settings'); return; }
+    await busy;
+    await write('language', to);
+    if (state) {
+      stayUnlocked(true);
+      await staying;
+      history.replaceState(null, '', '#settings');
+    }
+    location.reload();
+  },
   async 'save-original'() {
     await exportFile(new File([JSON.stringify(await read('vault'))], `budget-original-${todayISO()}.json`, { type: 'application/json' }));
   },

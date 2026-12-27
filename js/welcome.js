@@ -1,12 +1,10 @@
 // The welcome story: shown once before the first setup, and again from Settings. It only explains; it never reads the budget.
 
-import { FEATURES } from './gate.js';
+import { FEATURES, languageLink } from './gate.js';
 import { h } from './html.js';
-import { textFor } from './text.js';
+import { t } from './text.js';
 
-/** The words are in text.js, by language. */
-export const welcomeText = (language) => textFor(language).welcome;
-export const STEPS = welcomeText().screens.length;
+export const STEPS = t.welcome.screens.length;
 const NAMES = Object.fromEntries(Object.entries(FEATURES).map(([id, [name]]) => [id, name]));
 
 const envelope = (x, y, flap) => h`<g transform="translate(${x} ${y})"><rect class="body" width="72" height="48" rx="8"/><path class="${flap}" d="M4 3h64L36 28z"/></g>`;
@@ -26,21 +24,21 @@ const PICTURES = [
 ];
 
 /** One screen of the story, counted from 0. `names` are the features' names, by id. */
-export function welcomeScreen(step, { replay = false, language, names = NAMES } = {}) {
-  const t = welcomeText(language);
-  const [title, body] = t.screens[step];
+export function welcomeScreen(step, { replay = false, names = NAMES } = {}) {
+  const say = t.welcome;
+  const [title, body] = say.screens[step];
   const last = step === STEPS - 1;
-  return h`<section class="card story" data-story="${step}" aria-label="${t.label}">
-    <div class="ends">${step ? h`<button class="link" data-act="story-step" data-to="${step - 1}">${t.back}</button>` : h`<span></span>`}
-      <button class="link" data-act="story-end">${t.skip}</button></div>
+  return h`<section class="card story" data-story="${step}" aria-label="${say.label}">
+    <div class="ends">${step ? h`<button class="link" data-act="story-step" data-to="${step - 1}">${say.back}</button>` : h`<span>${replay ? '' : languageLink()}</span>`}
+      <button class="link" data-act="story-end">${say.skip}</button></div>
     ${PICTURES[step] ? h`<svg viewBox="0 0 200 136" aria-hidden="true">${PICTURES[step]}</svg>` : ''}
     <h1 tabindex="-1">${title}</h1>
     <p>${body}</p>
-    ${step === t.extrasOn ? h`<ul class="extras">${t.extras.map(([name, about]) => h`<li><strong>${name(names)}</strong><span>${about(names)}</span></li>`)}</ul>
-      <p class="muted small">${t.extrasEnd}</p>` : ''}
-    <div class="dots" role="img" aria-label="${t.progress(step + 1, STEPS)}">${t.screens.map((_, i) => h`<i ${i === step ? h`class="on"` : ''}></i>`)}</div>
-    ${last ? h`<button class="btn main" data-act="story-end">${replay ? t.done : t.start}</button>`
-    : h`<button class="btn main" data-act="story-step" data-to="${step + 1}">${t.next}</button>`}</section>`;
+    ${step === say.extrasOn ? h`<ul class="extras">${say.extras.map(([name, about]) => h`<li><strong>${name(names)}</strong><span>${about(names)}</span></li>`)}</ul>
+      <p class="muted small">${say.extrasEnd}</p>` : ''}
+    <div class="dots" role="img" aria-label="${say.progress(step + 1, STEPS)}">${say.screens.map((_, i) => h`<i ${i === step ? h`class="on"` : ''}></i>`)}</div>
+    ${last ? h`<button class="btn main" data-act="story-end">${replay ? say.done : say.start}</button>`
+    : h`<button class="btn main" data-act="story-step" data-to="${step + 1}">${say.next}</button>`}</section>`;
 }
 
 /** Which way a finger moved: 1 for the next screen, -1 for the one before, 0 when it wasn't a clear sideways swipe. */

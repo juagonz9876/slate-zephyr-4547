@@ -1,6 +1,8 @@
 // Money is always an integer number of cents. Text is converted digit by digit,
 // so no floating-point dollars exist anywhere in the app.
 
+import { t } from './text.js';
+
 export const MAX_CENTS = 99_999_999_99;
 
 /** "$1,234.50" -> 123450. Returns null when the text is not a valid amount. */
@@ -10,6 +12,7 @@ export function parseMoney(text) {
   const plain = /^\d*(\.\d*)?$/.test(s);
   const grouped = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(s);
   if (!/\d/.test(s) || !(plain || grouped)) return null;
+  if (!t.threeAfterPoint && /\.\d{3}$/.test(s)) return null; // it could mean thousands, so ask instead of guessing
   const [whole, frac = ''] = s.replace(/,/g, '').split('.');
   if (whole.length > 10) return null;
   let cents = Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
