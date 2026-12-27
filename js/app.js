@@ -29,9 +29,9 @@ import { tabEntryOf } from './tabs.js';
 import { inOutActions } from './in-out.js';
 import { language, t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
-import { help, helpResults } from './help.js';
+import { help, helpResults, homeScreen } from './help.js';
 
-const VERSION = '1.21.0';
+const VERSION = '1.22.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -154,6 +154,9 @@ function showGate(screen) {
   $('#tabs').innerHTML = '';
   scrollTo(0, 0);
 }
+
+/** The lock choice, before the first setup. Only browsers on an iPhone or iPad have `standalone`, and it is false until the app is opened from its icon. */
+const showLockChoice = () => showGate(G.welcome(false, navigator.standalone === false ? homeScreen.title : ''));
 
 /** Shows one screen of the welcome story: before the first setup, or as a replay from Settings. */
 function showStory(step) {
@@ -852,9 +855,10 @@ const actions = {
   'story-step': ({ to }) => showStory(Number(to)),
   async 'story-end'() {
     if (state) { go('settings/start-over'); return; }
-    showGate(G.welcome());
+    showLockChoice();
     await write('welcomed', true).catch((e) => console.warn(e)); // then it only shows once more
   },
+  'home-screen': () => openSheet(homeScreen.title, homeScreen.body),
   'story-replay'() {
     storyStep = 0;
     go('welcome');
@@ -1324,7 +1328,7 @@ async function start() {
   if (!globalThis.crypto?.subtle) { showGate(G.blocked()); return; }
   try {
     if (await read('vault')) await openOrLock();
-    else if (await read('welcomed')) showGate(G.welcome());
+    else if (await read('welcomed')) showLockChoice();
     else showStory(0);
   } catch (error) {
     console.error(error);

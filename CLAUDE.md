@@ -22,9 +22,9 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same for 1.18.0, 1.19.0 and 1.20.0. For 1.19.0 and 1.20.0 every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
+    It does the same for 1.18.0, 1.19.0, 1.20.0 and 1.21.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
     It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ, and the ways to choose a language.
-    Also run `node tools/check-language.mjs`: it uses the app in Spanish and in English side by side, looks for English left behind, measures the fit at four widths, and tries switching, offline use and forced failures. Its parts can run at the same time too.
+    Also run `node tools/check-language.mjs`: it uses the app in Spanish and in English side by side, looks for English left behind, measures the fit at four widths, and tries switching, offline use, forced failures and the link to the Home Screen steps. Its parts can run at the same time too.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -137,6 +137,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - Help (since 1.18.0) is at `help`, opened from Settings, and `help/<topic>`. It only shows `help` in `js/text.js` and never saves anything, not even the search.
   **Every new feature needs a topic** with its id in `feature`; a test fails without it. Put the exact names of buttons, fields and pages between `**`: a test looks for each in the app.
   When a screen or the order of its steps changes, read its topic again, because no test can check the order. The iPhone's own button names are kept general and not marked.
+- Home Screen steps (since 1.22.0): the topic `home-screen` names the iPhone's own buttons between “ ”, never `**`, exactly as Apple's guides do. The Spanish one is "Agregar a Inicio".
+  A small link on the lock choice opens the same steps, because Help can't be opened before setup and the icon may keep its own data. It shows only while `navigator.standalone` is false,
+  which is a browser on an iPhone or iPad. Never show it from the icon, on the welcome screens, after opening a backup, or to anyone with a budget. It saves nothing.
 - Add or take out money (since 1.19.0, `settings.features.inout`, off until turned on in Settings): one button on Home opens `add-or-take-out` (one envelope) and, from there, `several-at-once`.
   Both only make ordinary `deposit` and `withdrawal` entries. `moveSeveral()` checks everything before its first entry, and one save either adds or takes out. Two or more entries share a `groupId`; `batchOf()` finds them for Undo all.
   With Cash and bank on, several at once uses the place each envelope is normally kept in. While the switch is off, nothing of it shows, not even Undo all.
@@ -223,5 +226,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Add or take out money (built, 1.19.0):** one button on Home for one envelope or several at once, with quick amounts.
 - **Texts in one place (built, 1.20.0):** all older words moved to `js/text.js`, with nothing visible changed. The first of two steps for optional Spanish.
 - **Spanish (built, 1.21.0):** the whole app in Spanish, chosen by the person, with its own passphrase words (only words never written with an accent or ñ). No change to saved budgets or backups.
+- **Home Screen guide (built, 1.22.0):** clearer steps in Help, and a small link to them before setup. No change to saved data.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

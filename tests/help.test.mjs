@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as B from '../js/engine.js';
 import * as G from '../js/gate.js';
-import { findTopics, help, helpResults, topics } from '../js/help.js';
+import { findTopics, help, helpResults, homeScreen, topics } from '../js/help.js';
 import { TEXT } from '../js/text.js';
+import { ES } from '../js/text-es.js';
 import { labels } from './labels.mjs';
 import { releases } from '../tools/releases.mjs';
 
@@ -96,6 +97,27 @@ test('help: the monthly bill topic says what happens on the day', () => {
   B.deposit(s, { envelopeId: rent.id, amountCents: 37500, date: '2027-01-05', today: '2027-01-05' });
   const adds = B.previewPayday(s, { payCents: 100000, date: '2027-01-08' }).lines.filter((l) => l.envelopeId === rent.id);
   assert.deepEqual([adds.length, rent.balanceCents], [0, 30000]); // full, so Payday adds nothing and nothing resets
+});
+
+test('help: the Home Screen steps name the iPhone’s buttons as Apple’s guides do, in both languages', () => {
+  const [en, es] = [groups, ES.help.groups].map((list) => list[0][1][2]);
+  assert.deepEqual([en.id, es.id, en.steps.length, es.steps.length, en.notes.length, es.notes.length], ['home-screen', 'home-screen', 6, 6, 5, 5]);
+  const quoted = (list) => list.flatMap((line) => [...line.matchAll(/“([^”]+)”/g)].map((m) => m[1]));
+  assert.deepEqual(quoted(en.steps), ['Share', 'Add to Home Screen', 'Edit Actions', 'Open as Web App', 'Add']);
+  assert.deepEqual(quoted(es.steps), ['Compartir', 'Agregar a Inicio', 'Editar acciones', 'Abrir como app web', 'Agregar']);
+  assert.deepEqual(quoted(es.notes), quoted(en.steps)); // for an iPhone set to English
+  assert.ok(en.notes.includes('The icon appears only on the device where you add it.') && es.notes.includes('El ícono aparece solo en el teléfono donde lo agregas.'));
+});
+
+test('help: the link on the lock choice opens the same steps, and only the lock choice before setup can have it', () => {
+  const page = String(help('home-screen', ''));
+  assert.equal(homeScreen.title, 'Put the app on your Home Screen');
+  assert.ok(page.includes(String(homeScreen.body)) && page.includes(`<h1>${homeScreen.title}</h1>`));
+  assert.match(String(G.welcome(false, homeScreen.title)), /data-act="home-screen">Put the app on your Home Screen<\/button><button [^>]*data-act="language"/);
+  for (const screen of [G.welcome(), G.welcome(true), G.welcome(true, homeScreen.title), G.setup(false, '2026-12-27')]) assert.doesNotMatch(String(screen), /data-act="home-screen"/);
+  const app = code('app');
+  assert.equal(app.match(/G\.welcome\(false/g).length, 1);
+  assert.match(app, /navigator\.standalone === false \? homeScreen\.title : ''/); // never opened from its icon, and never another kind of device
 });
 
 test('help: its words are only in text.js, it saves nothing and asks for nothing', () => {

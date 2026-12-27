@@ -2,8 +2,8 @@
 // It makes the same taps in 1.15.0 and in this folder, in a real browser, and compares every screen, question, tap count and the saved data.
 // The same for 1.18.0, also comparing the HTML: with its saved data, on every page with every optional feature on, and on every page with all of them off.
 // A third run with the switch on shows how many taps the warning adds.
-// Since 1.20.0 it also compares everything with 1.19.0, and since 1.21.0 with 1.20.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
-// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, and the same four for 1.20.0)
+// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, and since 1.22.0 with 1.21.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
+// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, and the same four for 1.20.0 and 1.21.0)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { openBrowser, serve } from './browser.mjs';
 import { releases } from './releases.mjs';
 import { END, FORMS, LOCKED, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
 
-const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup'];
+const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup'];
 const only = process.argv[2];
 if (only && !PARTS.includes(only)) throw new Error(`Choose one of ${PARTS.join(', ')}`);
 const wanted = (part) => !only || only === part;
@@ -43,7 +43,7 @@ const withoutLanguage = (part) => part.replace(/<li><button class="row" data-act
   .replace(/(<div class="ends"><span>)<button [^>]*data-act="language"[\s\S]*?<\/button>/, '$1').replace(/Language \/ Idioma\s+English\s*›\s*/, '').replace(/^Español\s+/, '');
 
 /** Opens the app with this data, or as on a new phone when there is none, and takes the steps. */
-async function run(folder, data, port, steps = STEPS) {
+async function run(folder, data, port, steps = STEPS, strip = true) {
   const server = await serve(folder, port);
   const page = await openBrowser(`http://localhost:${port}/`);
   try {
@@ -54,7 +54,7 @@ async function run(folder, data, port, steps = STEPS) {
     const result = await page.run(known(steps, { passcode, backup: releases.find((r) => r.version === '1.20.0').backup }));
     if (page.errors.length) throw new Error(page.errors.join('\n'));
     if (opened) result.log.unshift(opened);
-    if (folder === root) Object.assign(result, { log: result.log.map((x) => x.map(withoutLanguage)), html: result.html.map((x) => x.map(withoutLanguage)) });
+    if (folder === root && strip) Object.assign(result, { log: result.log.map((x) => x.map(withoutLanguage)), html: result.html.map((x) => x.map(withoutLanguage)) });
     return result;
   } finally { await page.close(); await server.stop(); }
 }
@@ -122,7 +122,7 @@ for (const [what, a, b] of [['saved data', pairs[0], pairs[1]], ['every page, ev
 }
 }
 
-// ---------- Every word the same as in 1.19.0 and 1.20.0 ----------
+// ---------- Every word the same as in 1.19.0, 1.20.0 and 1.21.0 ----------
 
 for (const part of PARTS.slice(2).filter(wanted)) {
   const [version, piece = ''] = part.split('-');
@@ -140,7 +140,7 @@ for (const part of PARTS.slice(2).filter(wanted)) {
   }[piece];
   const folder = unpack(then);
   for (const [i, [what, start, steps]] of runs.entries()) {
-    const [a, b] = await Promise.all([run(folder, start, port + 5, steps), run(root, start, port + 6, steps)]);
+    const [a, b] = await Promise.all([run(folder, start, port + 5, steps), run(root, start, port + 6, steps, version !== '1.21.0')]); // 1.21.0 has the ways to choose a language too, so nothing is taken out
     ok(`${version}, ${what}: every step could be taken`, !b.missed?.length);
     if (b.missed?.length) console.log(b.missed);
     const same = (x) => sameIds(JSON.stringify(x ?? null)).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');

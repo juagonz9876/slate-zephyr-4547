@@ -62,7 +62,8 @@ export function languageLink() {
   return h`<button type="button" class="link" lang="${other}" data-act="language" data-to="${other}">${t.language.names[other]}</button>`;
 }
 
-export const welcome = (restored = false) => h`${restored ? '' : h`<div class="language">${languageLink()}</div>`}<h1>${restored ? setupText.restoredTitle : setupText.lockTitle}</h1>
+/** The lock choice. `hint` is the name of a small link to the steps for the Home Screen, or empty when it isn't needed. */
+export const welcome = (restored = false, hint = '') => h`${restored ? '' : h`<div class="language">${hint ? h`<button type="button" class="link" data-act="home-screen">${hint}</button>` : ''}${languageLink()}</div>`}<h1>${restored ? setupText.restoredTitle : setupText.lockTitle}</h1>
   <form class="card stack" data-form="first-passcode" novalidate>
     <p>${restored ? setupText.restoredAbout : setupText.lockAbout}</p>
     ${lockFields('strong', !restored)}

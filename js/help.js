@@ -32,6 +32,16 @@ export function helpResults(search) {
   return h`${shown.map(([group, list]) => h`<h2>${group}</h2><ul class="rows">${list.map(link)}</ul>`)}`;
 }
 
+/** What a topic says, below its title. */
+const topicBody = (x) => h`${x.about ? h`<p class="help-about">${x.about}</p>` : ''}
+    ${x.feature ? h`<div class="notice"><strong>${words.turnOn}</strong><br>${show(howOn(x))}</div>` : ''}
+    <ol class="card steps">${x.steps.map((step) => h`<li>${show(step)}</li>`)}</ol>
+    ${x.notes ? h`<h2>${words.goodToKnow}</h2><ul class="card notes">${x.notes.map((note) => h`<li>${show(note)}</li>`)}</ul>` : ''}`;
+
+/** The steps for the Home Screen, also shown over the lock choice, because Help can't be opened before setup. */
+const icon = topics.find((x) => x.id === 'home-screen');
+export const homeScreen = { title: icon.title, body: topicBody(icon) };
+
 /** The list of topics, or one topic. */
 export function help(id, search) {
   const x = topics.find((topic) => topic.id === id && topic.steps);
@@ -39,8 +49,5 @@ export function help(id, search) {
     <label class="field"><span>${words.search}</span><input type="search" data-help placeholder="${words.searchHint}" value="${search}" enterkeyhint="search" autocomplete="off"></label>
     <div id="help-results" aria-live="polite">${helpResults(search)}</div>`;
   return h`<button class="link" data-act="go" data-to="help">${words.back}</button><h1>${x.title}</h1>
-    ${x.about ? h`<p class="help-about">${x.about}</p>` : ''}
-    ${x.feature ? h`<div class="notice"><strong>${words.turnOn}</strong><br>${show(howOn(x))}</div>` : ''}
-    <ol class="card steps">${x.steps.map((step) => h`<li>${show(step)}</li>`)}</ol>
-    ${x.notes ? h`<h2>${words.goodToKnow}</h2><ul class="card notes">${x.notes.map((note) => h`<li>${show(note)}</li>`)}</ul>` : ''}${x.see ? h`<ul class="rows" style="margin-top:16px">${x.see.map((other) => link(topics.find((y) => y.id === other)))}</ul>` : ''}`;
+    ${topicBody(x)}${x.see ? h`<ul class="rows" style="margin-top:16px">${x.see.map((other) => link(topics.find((y) => y.id === other)))}</ul>` : ''}`;
 }

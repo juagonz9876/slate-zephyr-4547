@@ -1,9 +1,10 @@
 // Spanish, checked in a real browser. Run it before an upload: node tools/check-language.mjs
-// Each part can run on its own, and at the same time as the others: node tools/check-language.mjs forms (or everyday, settings, setup, fit-320, fit-375, fit-390, fit-440, switch or problems)
+// Each part can run on its own, and at the same time as the others: node tools/check-language.mjs forms (or everyday, settings, setup, fit-320, fit-375, fit-390, fit-440, switch, problems or home-screen)
 //   everyday, forms, settings, setup   the same taps in English and in Spanish: the same saved data, the same number of taps, and no English left on a Spanish screen
 //   fit-…                              every page and form in Spanish at one width: nothing is cut off or wider than the screen
 //   switch                             choosing a language: taps, every kind of lock, back and forth, a new phone, a restore, Start over, and with no internet
 //   problems                           a choice that can't be read or saved, and a missing Spanish file
+//   home-screen                        the small link on the lock choice to the Home Screen steps, as an iPhone's browser and as the opened icon would show it, in both languages
 import { fileURLToPath } from 'node:url';
 import { TEXT } from '../js/text.js';
 import { ES } from '../js/text-es.js';
@@ -11,7 +12,7 @@ import { openBrowser, serve, wait } from './browser.mjs';
 import { releases } from './releases.mjs';
 import { END, FORMS, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
 
-const PARTS = ['everyday', 'forms', 'settings', 'setup', 'fit-320', 'fit-375', 'fit-390', 'fit-440', 'switch', 'problems'];
+const PARTS = ['everyday', 'forms', 'settings', 'setup', 'fit-320', 'fit-375', 'fit-390', 'fit-440', 'switch', 'problems', 'home-screen'];
 const only = process.argv[2];
 if (only && !PARTS.includes(only)) throw new Error(`Choose one of ${PARTS.join(', ')}`);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -231,6 +232,70 @@ async function problems(port) {
   } finally { await page.close(); }
 }
 
+// ---------- The link to the Home Screen steps ----------
+
+/** Browsers on an iPhone have `navigator.standalone`. Here it is made up: false in the browser, true from the icon. */
+async function homeScreenLink(port, server) {
+  const page = await open(port, 'en');
+  const { run, load, send, errors } = page;
+  const LINK = '#main [data-act=home-screen]';
+  let made = null;
+  const pretend = async (value) => {
+    if (made) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: made });
+    made = value === undefined ? null : (await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator,'standalone',{get:()=>${value}})` })).identifier;
+  };
+  const press = async (key, code) => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }); await wait(200); };
+  const everything = "JSON.stringify([await dbDo('readonly',s=>s.getAllKeys()),await dbDo('readonly',s=>s.getAll())])";
+  const shown = `return !!q('${LINK}')`;
+  const lockChoice = "if(q('.story')){q('[data-act=story-end]').click()}await until(()=>q('[data-form=first-passcode]'));await until(()=>get('welcomed'));";
+  try {
+    for (const [language, words] of [['en', EN], ['es', ES]]) {
+      const topic = words.help.groups[0][1].find((x) => x.id === 'home-screen');
+      const fresh = `await wipe();${language === 'es' ? "await put('language','es');" : ''}`;
+      await pretend(false);
+      await run(fresh); await load();
+      const onStory = await run(`const seen=[];for(;;){seen.push(!!q('[data-act=home-screen]'));const b=q('.story .btn.main');const last=b.matches('[data-act=story-end]');b.click();await w(100);if(last)break}return seen.join()`);
+      ok(`${language}: the link is on none of the four welcome screens`, onStory === 'false,false,false,false' || onStory);
+      ok(`${language}: in an iPhone's browser the lock choice has the link, with the topic's title`, await run(`${lockChoice}return q('${LINK}')?.innerText===${JSON.stringify(topic.title)}`));
+      await load();
+      ok(`${language}: also when the page is opened again`, await run(`${lockChoice}${shown}`));
+      const r = await run(`fill('#main',{passcode:'made up words'});const was=${everything};q('${LINK}').click();await w(300);const text=q('#sheet').innerText,lines=[...document.querySelectorAll('#sheet li')].map(e=>e.innerText);const open=q('#sheet').open;q('#sheet [data-act=close]').click();await w(150);
+        return {open,title:text.startsWith(${JSON.stringify(topic.title)}),lines,closed:!q('#sheet').open,typed:q('#main [name=passcode]').value,same:was===${everything}}`);
+      ok(`${language}: it opens the topic's six steps and five notes, word for word`, r.open && r.title && JSON.stringify(r.lines) === JSON.stringify([...topic.steps, ...topic.notes]) || r.lines);
+      ok(`${language}: closing it goes back, keeps what was typed and saved nothing`, r.closed && r.typed === 'made up words' && r.same || r);
+      await run(`q('${LINK}').focus()`); await press('Enter', 13);
+      const byKey = await run("return q('#sheet').open&&q('#sheet').contains(document.activeElement)");
+      await press('Escape', 27);
+      ok(`${language}: the keyboard opens and closes it, and focus returns to the link`, byKey && await run(`return !q('#sheet').open&&document.activeElement===q('${LINK}')`));
+      for (const [width, height] of [[320, 568], [375, 667], [390, 844], [440, 956]]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+        const bad = await run(`${MISFITS}await w(100);const bad=misfits();const b=q('${LINK}').getBoundingClientRect(),c=q('.language [data-act=language]').getBoundingClientRect();if(b.right>c.left)bad.push('the links touch');if(b.height<44)bad.push('the link is only '+b.height+' high');q('${LINK}').click();await w(300);bad.push(...misfits().map(x=>'steps: '+x));q('#sheet [data-act=close]').click();await w(100);return bad`);
+        ok(`${language}: the link and the steps fit at ${width} wide`, bad.length ? bad : true);
+      }
+      await send('Emulation.setDeviceMetricsOverride', { width: 440, height: 956, deviceScaleFactor: 1, mobile: true });
+      const count = await run("let n=0;const tap=async(s)=>{n++;q(s).click();await w(100)};await tap('[name=level][value=none]');await tap('[data-form=first-passcode] .btn.main');await until(()=>q('[data-form=setup]'));await tap('[data-act=preset][data-id=simple]');await tap('[data-form=setup] .btn.main');await until(()=>q('#tabs button'));await w(200);return n");
+      ok(`${language}: with the link there, going on takes the same 4 taps from the lock choice`, count === 4 || count);
+      ok(`${language}: once there is a budget the link is nowhere, also not in the replayed welcome`, await run("const seen=[];for(const p of ['home','settings','settings/security','settings/start-over','welcome','help']){await go(p);seen.push(!!q('[data-act=home-screen]'))}return !seen.includes(true)"));
+      ok(`${language}: Help shows the same steps`, await run(`await go('help/home-screen');return JSON.stringify([...document.querySelectorAll('#main li')].map(e=>e.innerText))===${JSON.stringify(JSON.stringify([...topic.steps, ...topic.notes]))}`));
+      await run(`await wipe();${seal(data)}`); await load();
+      ok(`${language}: not on the lock screen`, !(await run(shown)));
+      await run(fresh); await load();
+      ok(`${language}: not on the lock choice after opening a backup`, await run(`${lockChoice}give('[data-restore]',new File([${JSON.stringify(JSON.stringify({ ...backup, level: 'backup' }))}],'b.json'));await until(()=>q('#sheet [name=passcode]'));q('#sheet [name=passcode]').value='${passcode}';await submit('#sheet form');await until(()=>q('h1').textContent===${JSON.stringify(words.setup.restoredTitle)});return !q('[data-act=home-screen]')`));
+      for (const [value, name] of [[true, 'opened from its icon'], [undefined, 'on a computer or another phone']]) {
+        await pretend(value); await run(fresh); await load();
+        ok(`${language}: ${name}, there is no link`, await run(`${lockChoice}return !q('${LINK}')&&!!q('.language [data-act=language]')`));
+      }
+    }
+    // With no internet: the server is really stopped.
+    await pretend(false); await run('await wipe()'); await load();
+    await run("await navigator.serviceWorker.ready;await until(async()=>(await caches.keys()).length===1);await w(500)");
+    await server.stop(); await load();
+    ok('offline: the link and its steps open', await run(`${lockChoice}q('${LINK}').click();await w(300);return document.querySelectorAll('#sheet li').length===11`));
+    const real = errors.filter((e) => !/sw\.js|Offline mode|ServiceWorker/i.test(e));
+    ok('no page errors', real.length ? real : true);
+  } finally { await page.close(); }
+}
+
 const JOBS = {
   everyday: async (port) => { await compare('everyday taps, everything on', data, STEPS, port); await compare('every page', data, everyPage(data), port); await compare('every optional feature off', plainBudget(), TOUR, port); },
   forms: (port) => compare('every form, question and error', data, inParts(FORMS, null, 'amount to offer'), port),
@@ -239,6 +304,7 @@ const JOBS = {
   ...Object.fromEntries([320, 375, 390, 440].map((width) => [`fit-${width}`, (port) => fit(width, port)])),
   switch: switching,
   problems,
+  'home-screen': homeScreenLink,
 };
 for (const part of PARTS.filter((p) => !only || p === only)) {
   const port = 8300 + PARTS.indexOf(part);

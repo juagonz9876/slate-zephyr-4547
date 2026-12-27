@@ -260,7 +260,8 @@ input.amount-box { flex: none; width: 116px !important; font-size: 19px; font-we
   min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabbar) - 44px);
 }
 .story .ends { display: flex; justify-content: space-between; }
-.language { text-align: right; }
+.language { display: flex; justify-content: flex-end; gap: 16px; }
+.language [data-act=home-screen] { margin-right: auto; text-align: left; }
 .story .ends .link { min-width: 44px; }
 .story svg { width: 100%; height: clamp(110px, 32dvh, 270px); margin: auto 0; flex: none; }
 .story h1 { margin: 14px 0 8px; font-size: 27px; outline: none; }

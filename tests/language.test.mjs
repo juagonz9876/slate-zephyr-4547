@@ -176,7 +176,10 @@ test('spanish: no English is left on any screen', async () => {
   assert.ok(count > 5000);
   // Notes the app wrote in English before the switch stay as they were saved.
   const saved = new Set(['Weekly leftover', 'Payday', 'Payday rest', EN.notes.paydayAsked, EN.notes.paydayRest]);
-  assert.deepEqual([...found].filter((x) => ![...saved].some((n) => x.includes(n))), []);
+  // The one line that gives the English names of the iPhone's own buttons, for an iPhone set to English.
+  const buttons = 'Si tu iPhone está en inglés, busca “Share”, “Add to Home Screen”, “Edit Actions”, “Open as Web App” y “Add”.';
+  assert.equal([...found].filter((x) => x.endsWith(`: ${buttons}`)).length, 1);
+  assert.deepEqual([...found].filter((x) => !x.endsWith(`: ${buttons}`) && ![...saved].some((n) => x.includes(n))), []);
 });
 
 test('spanish: the language is a choice in Settings and a small link before setup, never automatic', () => {
