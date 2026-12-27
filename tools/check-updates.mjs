@@ -72,6 +72,12 @@ async function check({ version, state, backup, passcode }, old, port) {
       for(;;){seen.push(q('.story').dataset.story);const next=q('.story .btn.main');next.click();await w(150);if(!q('.story'))break}
       return seen.join()==='0,1,2,3'&&location.hash==='#settings/start-over'&&JSON.stringify(await get('vault'))===${JSON.stringify(before.raw)}`));
 
+    ok('Help opens from Settings, searches, goes back, and saves nothing', await run(`const db=async()=>JSON.stringify([await dbDo('readonly',s=>s.getAllKeys()),await get('vault')]);const was=await db();
+      const tap=async(s)=>{q(s).click();await w(120)};q('#tabs [data-to=settings]').click();await w(120);await tap('[data-to=help]');const all=()=>document.querySelectorAll('#help-results .row').length;const n=all();
+      const box=q('[data-help]');box.value='rent';box.dispatchEvent(new Event('input',{bubbles:true}));const few=all();await tap('[data-to="help/bill"]');const page=q('ol.steps').children.length;
+      await tap('[data-to=help]');const kept=q('[data-help]').value==='rent'&&all()===few;await tap('[data-to=settings].link');await tap('[data-to=help]');
+      return n===30&&few>0&&few<9&&page===6&&kept&&all()===30&&await db()===was`));
+
     await run(buy('Bought after the update'));
     const after = await run(`${readAll}return all()`);
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -162,7 +168,12 @@ async function newPerson(port) {
 }
 
 const folders = releases.map((r) => checkout(r.commit));
-const results = (await Promise.all([newPerson(8109), ...releases.map((r, i) => check(r, folders[i], 8110 + i))])).flat();
+// Six browsers at a time. All at once overloads the computer, and then a check fails only because it waited too long.
+const jobs = [() => newPerson(8109), ...releases.map((r, i) => () => check(r, folders[i], 8110 + i))];
+const done = [];
+let next = 0;
+await Promise.all(Array.from({ length: 6 }, async () => { while (next < jobs.length) { const i = next++; done[i] = await jobs[i](); } }));
+const results = done.flat();
 for (const [good, name, value] of results) console.log(good ? 'ok  ' : 'FAIL', name, good ? '' : value);
 const failed = results.filter(([good]) => !good).length;
 console.log(`${results.length - failed} passed, ${failed} failed. Updated to ${versionIn(root)} from ${releases.map((r) => r.version).join(', ')}.`);

@@ -1,6 +1,6 @@
 // Proves that nothing changes while "Protected envelopes" is off, also when envelopes still have their mark. Run it before an upload: node tools/check-off.mjs
 // It makes the same taps in 1.15.0 and in this folder, in a real browser, and compares every screen, question, tap count and the saved data.
-// The same for 1.16.0: once with its saved data, and once on every page with every optional feature off.
+// The same for 1.17.0: once with its saved data, and once on every page with every optional feature off.
 // A third run with the switch on shows how many taps the warning adds.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addPurchase, deposit, openSaved, saveQuickAdd } from '../js/engine.js';
 import { newBudget } from '../js/seed.js';
+import { TEXT } from '../js/text.js';
 import { openBrowser, serve } from './browser.mjs';
 import { releases } from './releases.mjs';
 
@@ -125,15 +126,17 @@ const warned = (step) => on.log.some(([s, sheet]) => s === step && /is protected
 const never = ['undo a purchase', 'edit to a lower amount', 'delete', 'undo a delete', 'delete again', 'add money'];
 for (const step of Object.keys(on.taps)) ok(`on: ${step} ${never.includes(step) ? 'does not warn' : 'warns'}`, warned(step) === !never.includes(step));
 
-const last = releases.find((r) => r.version === '1.16.0');
+const last = releases.find((r) => r.version === '1.17.0');
 last.state.settings.reset.handledWeek = '2026-12-04';
 const older = unpack(last.commit);
 const alone = plainBudget();
 const pairs = await Promise.all([[last.state, STEPS], [alone, TOUR]].flatMap(([data, steps], i) => [run(older, data, 8133 + i * 2, steps), run(root, data, 8134 + i * 2, steps)]));
-const noVersion = (log) => JSON.stringify(log).replace(/Version \d+\.\d+\.\d+/g, 'Version');
-for (const [name, a, b] of [['1.16.0, saved data', pairs[0], pairs[1]], ['1.16.0, every optional feature off', pairs[2], pairs[3]]]) {
+// Settings has one new row, for Help. Everything else on it has to be the same.
+const helpRow = new RegExp(`${TEXT.en.help.title}\\\\n${TEXT.en.help.about}(\\\\n)+›(\\\\n)+`);
+const noVersion = (log) => JSON.stringify(log).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(helpRow, '');
+for (const [name, a, b] of [['1.17.0, saved data', pairs[0], pairs[1]], ['1.17.0, every optional feature off', pairs[2], pairs[3]]]) {
   const at = a.log.findIndex((x, i) => noVersion(x) !== noVersion(b.log[i] ?? null));
-  ok(`${name}: all ${a.log.length} screens, questions and messages are the same, except the version number`, at < 0 && a.log.length === b.log.length);
+  ok(`${name}: all ${a.log.length} screens, questions and messages are the same, except the version number and the Help row in Settings`, at < 0 && a.log.length === b.log.length);
   if (at >= 0) console.log(a.log[at], b.log[at]);
   ok(`${name}: the same number of taps`, JSON.stringify(a.taps) === JSON.stringify(b.taps));
   ok(`${name}: the saved data is the same`, plain(a.text) === plain(b.text));

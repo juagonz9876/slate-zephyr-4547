@@ -28,8 +28,9 @@ import { owedToMe, personTab } from './tab-views.js';
 import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
+import { help, helpResults } from './help.js';
 
-const VERSION = '1.17.0';
+const VERSION = '1.18.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -39,6 +40,7 @@ let state = null;   // the decrypted data, in memory only while unlocked
 let session = null; // the encryption key, in memory only while unlocked
 let gate = null;    // the setup or lock screen showing instead of the budget
 let firstRun = {};  // setup in progress; nothing is stored until it finishes
+let helpSearch = ''; // what was typed in Help. It is never saved
 let storyStep = 0;   // which screen of the welcome story is showing
 let lastActive = Date.now();
 let today = todayISO();
@@ -209,6 +211,7 @@ function resetPeriod() {
 function render() {
   if (gate) return;
   const [screen, id] = route().split('/');
+  if (screen !== 'help') helpSearch = '';
   const draw = {
     home: () => V.home(state, today),
     payday: () => B.hasFeature(state, 'payday') && V.payday(state, payForm, payForm.step === 'amount' ? null : B.previewPayday(state, payForm), today),
@@ -227,6 +230,7 @@ function render() {
     checklist: () => B.hasFeature(state, 'checklist') && checklistPage(state, id, today),
     total: () => B.hasFeature(state, 'totals') && totalPage(state, today),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
+    help: () => help(id, helpSearch),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
   try {
@@ -235,7 +239,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', plans: 'home', plan: 'home', checklist: 'payday', total: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', plans: 'home', plan: 'home', checklist: 'payday', total: 'home', appearance: 'settings', help: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -1087,6 +1091,10 @@ document.addEventListener('input', (event) => {
   if (event.target.form?.querySelector('#cover-preview')) lending.preview(); // the date counts too: it decides how much interest is owed
   if (event.target.form?.querySelector('#plan-answer')) payoff.typed(event.target);
   if ('rateForm' in event.target.dataset) lending.rateTyped(event.target.form);
+  if ('help' in event.target.dataset) {
+    helpSearch = event.target.value;
+    $('#help-results').innerHTML = helpResults(helpSearch);
+  }
   const { filter: key } = event.target.dataset;
   if (key) {
     filter[key] = event.target.value;

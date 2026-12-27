@@ -235,6 +235,12 @@ nav:empty { display: none; }
 .tick { width: 26px; height: 26px; flex: none; accent-color: var(--paper); }
 .pair { align-items: flex-end; }
 
+/* Help */
+.help-about { margin-bottom: 14px; }
+.steps, .notes { padding-left: 38px; }
+.steps li + li, .notes li + li { margin-top: 10px; }
+.steps li::marker { font-weight: 700; }
+
 /* Welcome story. It fills the screen, so the buttons stay in one place. */
 .story {
   display: flex; flex-direction: column; text-align: center; touch-action: pan-y;

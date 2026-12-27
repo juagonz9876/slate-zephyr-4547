@@ -22,7 +22,7 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same with 1.16.0, once with saved data and once with every optional feature off. Only the welcome, the version number and What's new may differ.
+    It does the same with 1.17.0, once with saved data and once with every optional feature off. Only the welcome, Settings, Help, the version number and What's new may differ.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -67,6 +67,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/store.js` | Saves the records in IndexedDB. Its comments list them. |
 | `js/theme.js` | Themes and colors, and the math that keeps text readable |
 | `js/photo.js` | Shrinks and cleans a chosen photo |
+| `js/help.js` | The help guide: its list, search and topic pages. Its words are in `js/text.js` |
 | `js/welcome.js` | The welcome story: its screens and pictures. Its words are in `js/text.js` |
 | `js/gate.js` | Setup and lock screens, feature names, schedule fields |
 | `js/views.js`, `js/html.js` | Data to HTML. `h` escapes every value. |
@@ -126,6 +127,9 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - `warningFor()` in `js/views.js` makes the one question before saving: below zero, cash running short, and protected. Add new warnings there, never as a second question.
 - What's new (since 1.16.0) is at `settings/whats-new`, opened from the version line under the Settings menu. It only shows `whatsNew` in `js/text.js`: newest first, short bullets, no dates.
   **Every new version needs an entry there.** A test fails without it.
+- Help (since 1.18.0) is at `help`, opened from Settings, and `help/<topic>`. It only shows `help` in `js/text.js` and never saves anything, not even the search.
+  **Every new feature needs a topic** with its id in `feature`; a test fails without it. Put the exact names of buttons, fields and pages between `**`: a test looks for each in the app.
+  When a screen or the order of its steps changes, read its topic again, because no test can check the order. The iPhone's own button names are kept general and not marked.
 - New words go in `js/text.js`, never inside screens or rules. A test checks this. Older screens still hold their own words.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
@@ -137,7 +141,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - "Lock again after": minutes keep a non-extractable key in the `open` record until that long after the last tap. `now` and `old`
   (how it worked before 1.5, kept for those who had it) keep nothing. `lock()` erases it. Changing the lock writes all its records at once.
 - `short` and `none` use a separate backup password. Only an encrypt-only key made from it is kept. Backups never use a weak passcode.
-- Settings (since 1.12.0) is a menu of five rows, with the version line below it. `settingsPage()` draws the pages at `settings/envelopes`, `settings/features`, `settings/security` and `settings/start-over`; Look is at `appearance`.
+- Settings (since 1.12.0) is a menu of five rows, with Help and the version line below them. `settingsPage()` draws the pages at `settings/envelopes`, `settings/features`, `settings/security` and `settings/start-over`; Look is at `appearance`.
   A new setting goes on one of these pages, never in the menu. A test lists what belongs on each.
 - An envelope's page has "Change", which opens the same form as Settings. A person's page shows Record a payment, Lend more, Make a statement and Interest. Write off and Change name are behind More, which names what is inside it.
 - Welcome story: at most four screens, shown before setup only when there is no saved budget and no `welcomed` record. Settings can
@@ -191,5 +195,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Cash and bank (built, 1.15.0):** the split per envelope, the payday checklist and Total money.
 - **Protected envelopes and What's new (built, 1.16.0):** a warning before money leaves a marked envelope, and a list of what each version changed.
 - **Updated welcome (built, 1.17.0):** the welcome matches the current app. No change to saved data.
+- **Help guide (built, 1.18.0):** 30 topics in Settings with a search. No change to saved data.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

@@ -473,7 +473,7 @@ export function settings(state, today, version) {
       ${row('appearance', t.settings.look, `${THEMES[look.theme]?.name ?? 'Custom'}, ${MODES[look.mode].toLowerCase()}${look.photo ? ', photo background' : ''}`)}
       ${row('settings/security', t.settings.security, t.settings.lastBackup(lastBackupAt ? showDate(lastBackupAt, today) : 'never'))}
       ${row('settings/start-over', ...t.settings.startOver)}</ul>
-    <ul class="rows" style="margin-top:24px"><li><button class="row" data-act="go" data-to="settings/whats-new"><span class="grow">${t.whatsNew.open(version)}</span><span aria-hidden="true">›</span></button></li></ul>`;
+    <ul class="rows" style="margin-top:24px">${row('help', t.help.title, t.help.about)}<li><button class="row" data-act="go" data-to="settings/whats-new"><span class="grow">${t.whatsNew.open(version)}</span><span aria-hidden="true">›</span></button></li></ul>`;
 }
 
 // ---------- Appearance ----------

@@ -35,10 +35,10 @@ test('no page or script loads anything from the internet', () => {
 const PAGES = ['envelopes', 'features', 'security', 'start-over'];
 const allSettings = (s, today) => [V.settings(s, today, 'x'), ...PAGES.map((id) => V.settingsPage(s, id, today))].join('');
 
-test('Settings: five rows and What’s new, and every old section is on one of the pages', () => {
+test('Settings: five rows, Help and What’s new, and every old section is on one of the pages', () => {
   const s = newBudget('2026-12-18', { envelopes: [{ key: 'spending' }, { key: 'bills' }], features: ['payday', 'payouts', 'weekly', 'reset'] });
   const menu = String(V.settings(s, '2026-12-18', '9.9.9'));
-  assert.deepEqual([...menu.matchAll(/data-to="([^"]+)"/g)].map((m) => m[1]), ['settings/envelopes', 'settings/features', 'appearance', 'settings/security', 'settings/start-over', 'settings/whats-new']);
+  assert.deepEqual([...menu.matchAll(/data-to="([^"]+)"/g)].map((m) => m[1]), ['settings/envelopes', 'settings/features', 'appearance', 'settings/security', 'settings/start-over', 'help', 'settings/whats-new']);
   assert.match(menu, /Version 9\.9\.9/);
   const page = Object.fromEntries(PAGES.map((id) => [id, String(V.settingsPage(s, id, '2026-12-18'))]));
   const has = (id, ...acts) => { for (const act of acts) for (const p of PAGES) assert.equal(page[p].includes(act), p === id, `${act} on ${p}`); };

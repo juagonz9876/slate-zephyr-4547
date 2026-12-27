@@ -67,13 +67,13 @@ test('welcome: names every optional feature, and none that doesn’t exist', () 
   assert.deepEqual(problems({ ...FEATURES, made: ['Made up', ''] }), ['missing: made']);
 });
 
-test('welcome: each extra is short, and What’s new is where it says', () => {
+test('welcome: each extra is short, and Help and What’s new are where it says', () => {
   const page = String(welcomeScreen(TEXT.en.welcome.extrasOn));
   const lines = [...page.matchAll(/<li><strong>(.*?)<\/strong><span>(.*?)<\/span>/g)].map((m) => m[2]);
   assert.equal(lines.length, TEXT.en.welcome.extras.length);
   for (const line of lines.slice(0, -1)) assert.ok(line.length <= 38, line); // the last one names the five older extras
-  assert.match(page, /What’s new, at the bottom of Settings/);
-  assert.match(String(V.settings(sampleState('2026-12-18'), '2026-12-18', '1.0.0')), /What’s new/);
+  assert.match(page, /Help and What’s new are in Settings\./);
+  assert.match(String(V.settings(sampleState('2026-12-18'), '2026-12-18', '1.0.0')), />Help<[\s\S]*What’s new/);
 });
 
 test('welcome: only a clear sideways swipe turns the page', () => {
