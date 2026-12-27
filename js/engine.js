@@ -12,7 +12,7 @@ import {
 } from './cash.js';
 import { t } from './text.js';
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -261,6 +261,16 @@ export function balancesHold(before, after) {
   try { verifyTabs(after); verifyDebts(after); verifyPlans(after); verifyCash(after); } catch (error) { console.error(error); return false; }
   const old = gaps(before);
   return [...gaps(after)].every(([id, gap]) => gap === 0 || gap === old.get(id));
+}
+
+/**
+ * The protected envelopes that would hold less after a change, for the warning before saving. Empty while the switch is off.
+ * Only looks at balances, so every kind of money movement counts, also ones added later.
+ */
+export function leavingProtected(before, after) {
+  if (!hasFeature(before, 'protect')) return [];
+  return before.envelopes.filter((e) => e.protected).map((e) => ({ id: e.id, name: e.name, before: e.balanceCents, after: getEnvelope(after, e.id).balanceCents }))
+    .filter((e) => e.after < e.before);
 }
 
 // ---------- Quick-add buttons ----------
@@ -675,6 +685,8 @@ export function saveEnvelope(state, id, fields) {
   checkEnvelope(state, next);
   Object.assign(env, next);
   if (fields.kept === 'bank') delete env.kept;
+  if (fields.protected) env.protected = true;
+  else if (fields.protected === false) delete env.protected; // left out while the switch is off, so the mark is kept
   if (!id) state.envelopes.push(env);
   return env;
 }
@@ -804,6 +816,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 9) s = from9to10(s);
   if (s?.schemaVersion === 10) s = from10to11(s);
   if (s?.schemaVersion === 11) s = from11to12(s);
+  if (s?.schemaVersion === 12) s = from12to13(s);
   return s;
 }
 
@@ -894,6 +907,12 @@ function from11to12(s) {
   };
 }
 
+/** Version 13 added protected envelopes: one switch that is off. No envelope is marked yet, so envelopes stay as they are. */
+function from12to13(s) {
+  if ('protect' in s.settings.features || s.envelopes.some((e) => 'protected' in e)) throw new Error('version 12 data can’t have protected envelopes'); // never overwrite something unexpected
+  return { ...s, schemaVersion: 13, settings: { ...s.settings, features: { ...s.settings.features, protect: false } } };
+}
+
 export function checkState(s) {
   const ok = (test, what) => { if (!test) throw new Error(what); };
   const str = (v) => typeof v === 'string';
@@ -910,6 +929,7 @@ export function checkState(s) {
     ok(e.targetCents === null || isCents(e.targetCents), 'envelope target');
     ok(e.cushion === undefined || typeof e.cushion === 'boolean', 'envelope');
     ok([null, 'note', 'reason'].includes(e.withdrawalNeeds), 'envelope');
+    ok(!('protected' in e) || e.protected === true, 'protected envelope');
     ok(e.rule === null || ['fixed', 'ask', 'remainder'].includes(e.rule?.type), 'payday rule');
     if (e.rule?.type === 'fixed') ok(isCents(e.rule.amountCents) && e.rule.amountCents >= 0, 'payday rule');
   }
@@ -940,6 +960,7 @@ export function checkState(s) {
   }
   ok(s.settings && (s.settings.spendingEnvelopeId === null || envIds.has(s.settings.spendingEnvelopeId)), 'settings');
   ok(['payday', 'payouts', 'weekly'].every((f) => typeof s.settings.features?.[f] === 'boolean'), 'features');
+  ok(typeof s.settings.features.protect === 'boolean', 'features');
   verifyTabs(s);
   verifyDebts(s);
   verifyPlans(s);

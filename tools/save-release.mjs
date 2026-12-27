@@ -106,6 +106,10 @@ if (C) {
   const x = B.addPurchase(s, { ...on, envelopeId: 'env-savings', amountCents: 5000, note: 'Paid from both', categoryId: 'cat-other', place: 'hand' });
   B.editEntry(s, x.id, { ...on, amountCents: 5100, note: 'Paid from both', categoryId: 'cat-other', place: 'hand' });
 }
+if (B.leavingProtected) { // protected envelopes exist since 1.16.0
+  B.setFeature(s, 'protect', true, DAY);
+  B.saveEnvelope(s, 'env-business', { ...B.getEnvelope(s, 'env-business'), protected: true });
+}
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);
 B.checkState(s);

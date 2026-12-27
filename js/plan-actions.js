@@ -11,9 +11,9 @@ export function planActions({ budget, today, go, openSheet, ask, finish, okBelow
   const p = t.plans;
   let editing = null; // the plan whose form is open, or null for a new one
   /** Mistakes show up on the form first. Then it asks before an envelope goes below zero, and saves. */
-  async function save(change, message, undo) {
+  async function save(change, message, undo, how) {
     tryOut(change);
-    if (await okBelowZero(change)) await finish(change, message, undo);
+    if (await okBelowZero(change, how)) await finish(change, message, undo);
   }
   const typedIn = (data, key) => (data.get(key) ?? '').trim() !== '';
   const monthsIn = (data) => Number(data.get('months') === 'custom' ? data.get('customMonths').trim() || NaN : data.get('months'));
@@ -98,13 +98,13 @@ export function planActions({ budget, today, go, openSheet, ask, finish, okBelow
     },
     async 'plan-entry-delete'({ id }) {
       const change = (s) => P.voidPlanEntry(s, id);
-      if (await ask(t.deleteTitle, `${goesTo(change)} ${t.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => P.undoPlanEntry(s, id));
+      if (await ask(t.deleteTitle, `${goesTo(change)} ${t.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => P.undoPlanEntry(s, id), { fixing: true });
     },
     'plan-entry-back': ({ id }) => save((s) => P.undoPlanEntry(s, id), t.isBack, () => (s) => P.voidPlanEntry(s, id)),
     async 'plan-delete'({ id }) {
       const change = (s) => P.voidPlan(s, id);
       const { paid } = P.planSums(P.getPlan(budget(), id));
-      if (await ask(t.deleteTitle, `${paid ? `${p.deleteTakesBack(formatMoney(paid))} ` : ''}${goesTo(change)} ${p.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => P.undoPlan(s, id));
+      if (await ask(t.deleteTitle, `${paid ? `${p.deleteTakesBack(formatMoney(paid))} ` : ''}${goesTo(change)} ${p.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => P.undoPlan(s, id), { fixing: true });
     },
     'plan-back': ({ id }) => save((s) => P.undoPlan(s, id), t.isBack, () => (s) => P.voidPlan(s, id)),
   };

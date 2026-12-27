@@ -15,7 +15,7 @@ const stampIn = (folder) => readFileSync(join(folder, 'sw.js'), 'utf8').match(/S
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1e8 });
 
 // Data that makes one update step stop with an error, by the data version it leads to. Add a line for every new step.
-const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"], [8, "s.settings.features.statements='unexpected'"], [9, "s.settings.features.interest='unexpected'"], [10, "s.debts=[{id:'unexpected'}]"], [11, "s.plans=[{id:'unexpected'}]"], [12, "s.cash={unexpected:true}"]];
+const FORCED = [[7, "s.tabEntries=[{id:'unexpected'}]"], [8, "s.settings.features.statements='unexpected'"], [9, "s.settings.features.interest='unexpected'"], [10, "s.debts=[{id:'unexpected'}]"], [11, "s.plans=[{id:'unexpected'}]"], [12, "s.cash={unexpected:true}"], [13, "s.settings.features.protect='unexpected'"]];
 
 // Old versions are unpacked before any browser opens: this blocks the script, and a waiting browser would seem not to start.
 const temporary = mkdtempSync(join(tmpdir(), 'budget-old-'));
@@ -37,7 +37,7 @@ async function check({ version, state, backup, passcode }, old, port) {
     const hasPhotos = state.settings.appearance !== undefined;
     const readAll = `const V=await import('/js/vault.js');const all=async()=>{const {text,session}=await V.openWithPasscode(await get('vault'),'${passcode}');const p=await get('photo');return {state:JSON.parse(text),photo:p?await V.openWithKey(p,session):null}};`;
     const unlock = `await until(()=>q('[data-unlock]')&&!q('[data-unlock]').disabled);q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>q('#tabs button'));await w(300);if(q('#sheet').open)q('#sheet [data-act=close]').click();await w(100);`;
-    const buy = (note) => `await go('home');q('[data-act=purchase]').click();await until(()=>q('#sheet [name=amount]'));fill('#sheet',{amount:'0.01',note:'${note}'});q('#sheet form').requestSubmit();await until(()=>/below zero/.test(q('#sheet-title').textContent)||/^Purchase saved/.test(q('#toast').textContent));if(q('#sheet').open)q('#sheet form').requestSubmit();await until(()=>/^Purchase saved/.test(q('#toast').textContent));`;
+    const buy = (note) => `await go('home');q('[data-act=purchase]').click();await until(()=>q('#sheet [name=amount]'));fill('#sheet',{amount:'0.01',note:'${note}'});q('#sheet form').requestSubmit();await until(()=>q('#sheet').open&&q('#sheet .pair [data-act=close]')||/^Purchase saved/.test(q('#toast').textContent));if(q('#sheet').open)q('#sheet form').requestSubmit();await until(()=>/^Purchase saved/.test(q('#toast').textContent));`;
 
     await load();
     // The old version's own code writes the data, with a made-up picture where it can have one.
@@ -79,6 +79,7 @@ async function check({ version, state, backup, passcode }, old, port) {
     ok('payoff plans are as they were, or start off and empty', same([after.state.plans, after.state.settings.features.payoff], [before.state.plans ?? [], before.state.settings.features.payoff ?? false]));
     const cashOf = ({ cash, settings: { features: f } }) => [cash ?? { start: 'bank', moves: [], checklists: [] }, ...['cash', 'checklist', 'totals'].map((k) => f[k] ?? false)];
     ok('cash and bank is as it was, or starts off and empty', same(cashOf(after.state), cashOf(before.state)));
+    ok('protected envelopes are as they were, or start off', after.state.settings.features.protect === (before.state.settings.features.protect ?? false));
     ok('envelopes, payouts and categories are untouched', same(after.state.envelopes.map((e) => ({ ...e, balanceCents: e.balanceCents - (e.id === added.envelopeId ? added.amountCents : 0) })), before.state.envelopes)
       && same([after.state.scheduledPayouts, after.state.categories, after.state.quickAdds], [before.state.scheduledPayouts, before.state.categories, before.state.quickAdds ?? []]));
     const lost = Object.entries(before.state.settings).filter(([k, v]) => !['reset', 'features'].includes(k) && !same(after.state.settings[k], v)).map(([k]) => k);

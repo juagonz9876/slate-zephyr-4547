@@ -83,12 +83,13 @@ for (const { version, state, backup, passcode } of releases) {
 /** Makes one update step itself stop, by the data version it leads to: older data can't already have what that step adds. */
 const FORCED = [[7, (s) => { s.tabEntries = [{ id: 'unexpected' }]; }], [8, (s) => { s.settings.features.statements = 'unexpected'; }],
   [9, (s) => { s.settings.features.interest = 'unexpected'; }], [10, (s) => { s.debts = [{ id: 'unexpected' }]; }],
-  [11, (s) => { s.plans = [{ id: 'unexpected' }]; }], [12, (s) => { s.cash = { unexpected: true }; }]];
+  [11, (s) => { s.plans = [{ id: 'unexpected' }]; }], [12, (s) => { s.cash = { unexpected: true }; }], [13, (s) => { s.settings.features.protect = 'unexpected'; }]];
 
-/** Takes out what version 12 added, to compare with data from before it. */
+/** Takes out what versions 12 and 13 added, to compare with data from before them. */
 function withoutCash(s) {
   delete s.cash;
   for (const f of C.CASH_SWITCHES) delete s.settings.features[f];
+  delete s.settings.features.protect;
 }
 
 test('updates: tabs and lending start switched off and empty', () => {
@@ -150,6 +151,15 @@ test('updates: cash and bank adds one empty record and three switches that are o
     assert.equal(JSON.stringify([s.envelopes, s.history, B.leftToSpend(s).cents]), before, version);
     assert.ok(s.envelopes.every((e) => { const p = C.placesOf(s, e.id); return p.hand === 0 && p.bank === e.balanceCents; }));
     B.checkState(s);
+  }
+});
+
+test('updates: protected envelopes add one switch that is off, and rewrite nothing', () => {
+  for (const { version, state } of releases.filter((r) => r.state.schemaVersion < 13)) {
+    const s = B.openSaved(JSON.stringify(state));
+    assert.equal(s.settings.features.protect, false, version);
+    assert.ok(s.envelopes.every((e) => !('protected' in e)));
+    if (state.schemaVersion === 12) { delete s.settings.features.protect; assert.deepEqual({ ...s, schemaVersion: 12 }, state); }
   }
 });
 

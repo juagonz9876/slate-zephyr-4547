@@ -21,6 +21,7 @@ The owner is not a professional developer, so explain things in plain language.
   - Every change to how data is saved raises `SCHEMA_VERSION` and adds a step to `upgrade()`. Keep every old step.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
+    Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -118,6 +119,12 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - New envelopes start on the quick start's answer (`newKept`), or bank if it was closed. Total money only reads, and never mentions what the person owes.
 - `verifyCash()` works from the raw records and checks hand plus bank against every balance before each save and on every restore. Extend it, and its list of damages in `tests/cash.test.mjs`, for every new field.
   That file also has a second calculator, written on its own. Never make one use the other. A new way to move money needs a line in its `movements()`.
+- Protected envelopes (since 1.16.0, `settings.features.protect`, off until turned on in Settings): `protected: true` on an envelope, and no field at all without the mark.
+  `leavingProtected()` compares balances before and after, so every kind of movement counts. It is only a warning: it never refuses and never changes a result.
+  Undo and Delete pass `{ fixing: true }`, because they correct a mistake. Recurring payouts never ask. Turning the switch off keeps the marks, and then everything works as in 1.15.0.
+- `warningFor()` in `js/views.js` makes the one question before saving: below zero, cash running short, and protected. Add new warnings there, never as a second question.
+- What's new (since 1.16.0) is at `settings/whats-new`, opened from the version line under the Settings menu. It only shows `whatsNew` in `js/text.js`: newest first, short bullets, no dates.
+  **Every new version needs an entry there.** A test fails without it.
 - New words go in `js/text.js`, never inside screens or rules. A test checks this. Older screens still hold their own words.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
@@ -129,7 +136,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - "Lock again after": minutes keep a non-extractable key in the `open` record until that long after the last tap. `now` and `old`
   (how it worked before 1.5, kept for those who had it) keep nothing. `lock()` erases it. Changing the lock writes all its records at once.
 - `short` and `none` use a separate backup password. Only an encrypt-only key made from it is kept. Backups never use a weak passcode.
-- Settings (since 1.12.0) is a menu of five rows. `settingsPage()` draws the pages at `settings/envelopes`, `settings/features`, `settings/security` and `settings/start-over`; Look is at `appearance`.
+- Settings (since 1.12.0) is a menu of five rows, with the version line below it. `settingsPage()` draws the pages at `settings/envelopes`, `settings/features`, `settings/security` and `settings/start-over`; Look is at `appearance`.
   A new setting goes on one of these pages, never in the menu. A test lists what belongs on each.
 - An envelope's page has "Change", which opens the same form as Settings. A person's page shows Record a payment, Lend more, Make a statement and Interest. Write off and Change name are behind More, which names what is inside it.
 - Welcome story: at most four screens, shown before setup only when there is no saved budget and no `welcomed` record. Settings can
@@ -179,6 +186,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Interest (built, 1.11.0):** simple or compound rates on a tab with a cap, interest in payments and statements, and "What could I have earned?".
 - **I owe (built, 1.13.0):** debts to others with payments, optional exact dates and forgiven amounts. No interest.
 - **Payoff plans (built, 1.14.0):** a calculator and payment tracking for one purchase with a deadline. No interest.
-- **Cash and bank (built, 1.15.0):** the split per envelope, the payday checklist and Total money. Protected envelopes are a separate version for later.
+- **Cash and bank (built, 1.15.0):** the split per envelope, the payday checklist and Total money.
+- **Protected envelopes and What's new (built, 1.16.0):** a warning before money leaves a marked envelope, and a list of what each version changed.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

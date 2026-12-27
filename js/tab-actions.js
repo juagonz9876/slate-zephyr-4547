@@ -115,7 +115,7 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
     async 'tab-delete'({ id }) {
       const change = (s) => T.voidTabEntry(s, id);
       tryOut(change);
-      if (await ask(t.deleteTitle, `${goesTo(change)} ${t.deleteStays}`, t.deleteYes, true) && await okBelowZero(change)) await finish(change, t.removed, takeBack(id));
+      if (await ask(t.deleteTitle, `${goesTo(change)} ${t.deleteStays}`, t.deleteYes, true) && await okBelowZero(change, { fixing: true })) await finish(change, t.removed, takeBack(id));
     },
     terms({ id }) {
       const { terms } = T.getPerson(budget(), id);

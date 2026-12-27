@@ -9,9 +9,9 @@ import { t } from './text.js';
 export function debtActions({ budget, today, go, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut }) {
   const d = t.debts;
   /** Mistakes show up on the form first. Then it asks before an envelope goes below zero, and saves. */
-  async function save(change, message, undo) {
+  async function save(change, message, undo, how) {
     tryOut(change);
-    if (await okBelowZero(change)) await finish(change, message, undo);
+    if (await okBelowZero(change, how)) await finish(change, message, undo);
   }
   const typed = (data, key) => data.get(key).trim() !== '';
 
@@ -73,12 +73,12 @@ export function debtActions({ budget, today, go, openSheet, ask, finish, okBelow
     },
     async 'debt-entry-delete'({ id }) {
       const change = (s) => D.voidDebtEntry(s, id);
-      if (await ask(t.deleteTitle, `${goesTo(change)} ${t.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => D.undoDebtEntry(s, id));
+      if (await ask(t.deleteTitle, `${goesTo(change)} ${t.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => D.undoDebtEntry(s, id), { fixing: true });
     },
     'debt-entry-back': ({ id }) => save((s) => D.undoDebtEntry(s, id), t.isBack, () => (s) => D.voidDebtEntry(s, id)),
     async 'debt-delete'({ id }) {
       const change = (s) => D.voidDebt(s, id);
-      if (await ask(t.deleteTitle, `${d.deleteTakesBack} ${goesTo(change)} ${d.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => D.undoDebt(s, id));
+      if (await ask(t.deleteTitle, `${d.deleteTakesBack} ${goesTo(change)} ${d.deleteStays}`, t.deleteYes, true)) await save(change, t.removed, () => (s) => D.undoDebt(s, id), { fixing: true });
     },
     'debt-back': ({ id }) => save((s) => D.undoDebt(s, id), t.isBack, () => (s) => D.voidDebt(s, id)),
   };

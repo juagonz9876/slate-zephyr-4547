@@ -35,10 +35,10 @@ test('no page or script loads anything from the internet', () => {
 const PAGES = ['envelopes', 'features', 'security', 'start-over'];
 const allSettings = (s, today) => [V.settings(s, today, 'x'), ...PAGES.map((id) => V.settingsPage(s, id, today))].join('');
 
-test('Settings: five rows, and every old section is on one of the pages', () => {
+test('Settings: five rows and What’s new, and every old section is on one of the pages', () => {
   const s = newBudget('2026-12-18', { envelopes: [{ key: 'spending' }, { key: 'bills' }], features: ['payday', 'payouts', 'weekly', 'reset'] });
   const menu = String(V.settings(s, '2026-12-18', '9.9.9'));
-  assert.deepEqual([...menu.matchAll(/data-to="([^"]+)"/g)].map((m) => m[1]), ['settings/envelopes', 'settings/features', 'appearance', 'settings/security', 'settings/start-over']);
+  assert.deepEqual([...menu.matchAll(/data-to="([^"]+)"/g)].map((m) => m[1]), ['settings/envelopes', 'settings/features', 'appearance', 'settings/security', 'settings/start-over', 'settings/whats-new']);
   assert.match(menu, /Version 9\.9\.9/);
   const page = Object.fromEntries(PAGES.map((id) => [id, String(V.settingsPage(s, id, '2026-12-18'))]));
   const has = (id, ...acts) => { for (const act of acts) for (const p of PAGES) assert.equal(page[p].includes(act), p === id, `${act} on ${p}`); };
@@ -81,7 +81,7 @@ const everything = (s) => [V.tabBar(s, 'home'), V.home(s, day), V.spending(s, { 
   ...s.envelopes.flatMap((e) => [V.envelope(s, e.id, day, 9), V.envelopeSheet(s, e, [], [])])].join('');
 
 test('screens show nothing about features that are off', () => {
-  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed)\b/i, statements: /statement/i, interest: /interest/i, owing: /I owe/, payoff: /payoff/i, cash: /in hand|in the bank|normally kept/i, checklist: /checklist/i, totals: /total money/i };
+  const words = { payday: /payday|paycheck/i, payouts: /payout/i, weekly: /week/i, reset: /leftover money/i, lending: /\b(lent|lend|owes?|owed)\b/i, statements: /statement/i, interest: /interest/i, owing: /I owe/, payoff: /payoff/i, cash: /in hand|in the bank|normally kept/i, checklist: /checklist/i, totals: /total money/i, protect: /protected/i };
   for (const keys of [['savings'], ['savings', 'spending'], ['food', 'business', 'bills']]) {
     const envelopes = keys.map((key) => ({ key }));
     for (const [feature, word] of Object.entries(words)) {
@@ -91,10 +91,11 @@ test('screens show nothing about features that are off', () => {
         continue;
       }
       if (feature === 'checklist') continue; // it shows once a paycheck is saved, checked in cash.test.mjs
-      if (['lending', 'owing', 'payoff', 'cash', 'totals'].includes(feature)) { // it is turned on in Settings, never during setup
+      if (['lending', 'owing', 'payoff', 'cash', 'totals', 'protect'].includes(feature)) { // it is turned on in Settings, never during setup
         const s = newBudget(day, { envelopes, features: others });
         assert.doesNotMatch(everything(s), word);
         B.setFeature(s, feature, true, day);
+        if (feature === 'protect') B.saveEnvelope(s, s.envelopes[0].id, { ...s.envelopes[0], protected: true });
         assert.match(everything(s), word);
         continue;
       }

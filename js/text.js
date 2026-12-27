@@ -597,6 +597,39 @@ export const TEXT = {
       },
     },
 
+    // Protected envelopes
+    protect: {
+      feature: ['Protected envelopes', 'Get a warning before money leaves an envelope you choose. To choose one, open it, tap Change and tick Protected.'],
+      tick: 'Protected: warn me before money leaves',
+      isProtected: 'Protected.',
+      title: (names) => `Take money from ${names}?`,
+      leaves: (envelope, amount, before, after) => `${envelope} is protected. ${amount} would leave it. It has ${before} now and would end at ${after}.`,
+    },
+
+    // What's new: every version, newest first. Add a line for each new version. A test checks. No dates.
+    whatsNew: {
+      title: 'What’s new',
+      open: (version) => `Version ${version} · What’s new`,
+      version: (version) => `Version ${version}`,
+      versions: [
+        ['1.16.0', ['See what each update changed.', 'Protect an envelope, and get a warning before money leaves it.']],
+        ['1.15.0', ['See how much of each envelope is cash and how much is in the bank.', 'Use a checklist after payday.', 'See your total money in one place.']],
+        ['1.14.0', ['Plan how to pay off one purchase by a date, and track the payments.']],
+        ['1.13.0', ['Keep track of money you owe, with payments, dates and forgiven amounts.']],
+        ['1.12.0', ['Settings is a short menu.', 'Change an envelope from its own page.', 'The page of someone who owes you is simpler.']],
+        ['1.11.0', ['Add interest to money people owe you, with a limit on the rate.', 'See what you could have earned.']],
+        ['1.10.0', ['Make a statement for someone who owes you, as a PDF or a text message.', 'Write down what you agreed.']],
+        ['1.9.0', ['Lend or give money from an envelope.', 'Track who owes you, record payments, and write off what won’t come back.']],
+        ['1.7.1', ['Home and history are easier to read.', 'Money coming in has a plus icon.']],
+        ['1.7.0', ['Add common purchases with one tap.', 'Move money between envelopes.', 'Edit, undo or bring back entries.', 'Search your history.', 'See what is left to spend, and check if you can afford something.']],
+        ['1.6.0', ['New users see a short welcome. You can replay it from Settings.']],
+        ['1.5.0', ['Choose a strong passcode, a short one or none.', 'Choose when the app locks.', 'Get backup reminders.', 'Updates are safer.']],
+        ['1.4.0', ['Choose an envelope for each purchase.', 'Choose where leftover money goes.', 'Set your budget period.', 'Change colors and add a background photo.']],
+        ['1.3.0', ['Pick the envelopes and extras you want during setup.', 'Move unspent money at the end of the week.']],
+        ['1.2.0', ['Choose how to start.', 'Turn extras on or off.', 'Add recurring payouts.', 'Pick from four pay schedules.']],
+      ],
+    },
+
     // Losing what people owe with a reset, a new setup or a restore
     losesTabs: (count) => ` This also deletes the Owed to me records of ${count === 1 ? '1 person' : `${count} people`}.`,
     replacesTabs: (now, then) => ` The app has Owed to me records for ${now === 1 ? '1 person' : `${now} people`} now, and the backup has ${then}.`,

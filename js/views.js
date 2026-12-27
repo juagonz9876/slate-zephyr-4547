@@ -8,15 +8,15 @@ import { FEATURES, LEFTOVER_CHOICES, LEVELS, lockAfterField, colorPicker, dayFie
 import { MAX_DIM, MODES, THEMES, lookColors } from './theme.js';
 import { TYPE, entryLabel, findEntries, matcher, moveLabel } from './search.js';
 import {
-  activeEnvelopes, backupDue, budgetPeriod, canAfford, canChangeEnvelope, defaultPurchaseEnvelope, findPurchases, getEnvelope, hasFeature, isMove, lastLeftover, leftToSpend, leftoverChoices, listPaydays,
+  activeEnvelopes, backupDue, budgetPeriod, canAfford, canChangeEnvelope, defaultPurchaseEnvelope, findPurchases, getEnvelope, hasFeature, isMove, lastLeftover, leavingProtected, leftToSpend, leftoverChoices, listPaydays,
   nextPayoutDate, payoutIsPaused, pendingLeftover, readMove, readyQuickAdds, sortedHistory, summarize,
 } from './engine.js';
 import { totalIOwe } from './debts.js';
 import { planNotices } from './plan-views.js';
 import { totalOnPlans } from './plans.js';
 import { lentOut, owedOn } from './tabs.js';
-import { newKept } from './cash.js';
-import { cashMoves, checklistLink, checklistNotices, keptField, moveButton, placeField, placeWord, splitLine, totalButton } from './cash-views.js';
+import { newKept, notesOf } from './cash.js';
+import { cashMoves, checklistLink, checklistNotices, keptField, moveButton, noteText, noteTitle, placeField, placeWord, splitLine, totalButton } from './cash-views.js';
 import { t } from './text.js';
 
 export const option = (value, label, selected) => h`<option value="${value}" ${value === selected ? h`selected` : ''}>${label}</option>`;
@@ -172,7 +172,7 @@ export function envelope(state, id, today, limit) {
       ${lent ? h`<p style="margin-top:6px"><strong>${t.available(formatMoney(e.balanceCents), formatMoney(lent))}</strong></p>` : ''}
       ${splitLine(state, id)}
       ${meter(e)}
-      <p class="muted" style="margin:8px 0 14px">${hasFeature(state, 'payday') ? h`${describeRule(state, e)}. ` : ''}${e.countsTowardSpendable ? 'Counts in Left to spend.' : 'Not counted in Left to spend.'}</p>
+      <p class="muted" style="margin:8px 0 14px">${hasFeature(state, 'payday') ? h`${describeRule(state, e)}. ` : ''}${e.countsTowardSpendable ? 'Counts in Left to spend.' : 'Not counted in Left to spend.'}${hasFeature(state, 'protect') && e.protected ? ` ${t.protect.isProtected}` : ''}</p>
       ${e.archived ? h`<p class="tag">archived</p>` : h`<div class="pair">
         <button class="btn main" data-act="move" data-id="${id}" data-dir="in">Add money</button>
         <button class="btn" data-act="move" data-id="${id}" data-dir="out">Take money out</button></div>
@@ -457,7 +457,12 @@ export const settingsPage = (state, id, today, level = 'strong') => ({
   features: () => page(t.settings.features[0], featureSettings(state, today)),
   security: () => page(t.settings.security, securitySettings(state, today, level)),
   'start-over': () => page(t.settings.startOver[0], startOver(state)),
+  'whats-new': () => page(t.whatsNew.title, whatsNew()),
 }[id]?.());
+
+/** Every version and what it changed, newest first. Only shows words from text.js. */
+const whatsNew = () => t.whatsNew.versions.map(([version, changes]) => h`<h2>${t.whatsNew.version(version)}</h2>
+  <div class="card"><ul style="margin:0;padding-left:20px;list-style:disc">${changes.map((c) => h`<li>${c}</li>`)}</ul></div>`);
 
 export function settings(state, today, version) {
   const { appearance: look, lastBackupAt } = state.settings;
@@ -468,7 +473,7 @@ export function settings(state, today, version) {
       ${row('appearance', t.settings.look, `${THEMES[look.theme]?.name ?? 'Custom'}, ${MODES[look.mode].toLowerCase()}${look.photo ? ', photo background' : ''}`)}
       ${row('settings/security', t.settings.security, t.settings.lastBackup(lastBackupAt ? showDate(lastBackupAt, today) : 'never'))}
       ${row('settings/start-over', ...t.settings.startOver)}</ul>
-    <p class="muted small center" style="margin-top:24px">Version ${version}</p>`;
+    <ul class="rows" style="margin-top:24px"><li><button class="row" data-act="go" data-to="settings/whats-new"><span class="grow">${t.whatsNew.open(version)}</span><span aria-hidden="true">›</span></button></li></ul>`;
 }
 
 // ---------- Appearance ----------
@@ -502,6 +507,33 @@ export function appearance(state, photoReady, deviceIsLight) {
     <div class="card stack"><p>Go back to the look the app came with. Your money and history are not touched.</p>
       <button class="btn" data-act="reset-look">Reset to default</button></div>
     <p class="muted small" style="margin-top:16px">The lock screen always stays plain.</p>`;
+}
+
+// ---------- Warnings before saving ----------
+
+/**
+ * The one question to ask before saving a change, or null. `draft` is a copy of the budget with the change made to it.
+ * It covers going below zero, taking money from the place that wasn't chosen, and money leaving a protected envelope.
+ * `fixing` is for Undo and Delete: they correct a mistake, so they don't warn about protected envelopes.
+ */
+export function warningFor(state, draft, { fixing = false } = {}) {
+  const below = draft.envelopes.map((e) => ({ id: e.id, name: e.name, after: e.balanceCents, before: state.envelopes.find((x) => x.id === e.id)?.balanceCents ?? 0 }))
+    .filter((e) => e.after < 0 && e.after < e.before);
+  const leaving = fixing ? [] : leavingProtected(state, draft);
+  const notes = notesOf(draft);
+  const [first, ...more] = below;
+  const says = (e) => `has ${formatMoney(e.before)} now and would end at ${formatMoney(e.after)}.`;
+  const belowTitle = first && (more.length ? 'Envelopes will go below zero' : `${first.name} will go below zero`);
+  if (leaving.length) {
+    const others = below.filter((e) => !leaving.some((x) => x.id === e.id));
+    return {
+      title: belowTitle ?? t.protect.title(leaving.map((e) => e.name).join(t.and)),
+      message: [...leaving.map((e) => t.protect.leaves(e.name, formatMoney(e.before - e.after), formatMoney(e.before), formatMoney(e.after))),
+        ...others.map((e) => `${e.name} ${says(e)}`), ...notes.map((n) => noteText(state, n))].join(' '),
+    };
+  }
+  if (first) return { title: belowTitle, message: [`${more.length ? first.name : 'It'} ${says(first)}`, ...more.map((e) => `${e.name} ${says(e)}`)].join(' ') };
+  return notes.length ? { title: noteTitle(notes[0]), message: notes.map((n) => noteText(state, n)).join(' ') } : null;
 }
 
 // ---------- Sheets ----------
@@ -603,6 +635,7 @@ export function envelopeSheet(state, env, colors, icons) {
     <label class="check"><input type="checkbox" name="spendable" ${env.countsTowardSpendable ? h`checked` : ''}> Count in Left to spend</label>
     <label class="field"><span>Taking money out</span><select name="needs">
       ${option('', 'Note is optional', env.withdrawalNeeds ?? '')}${option('note', 'Needs a note', env.withdrawalNeeds)}${option('reason', 'Needs a reason', env.withdrawalNeeds)}</select></label>
+    ${hasFeature(state, 'protect') ? h`<label class="check"><input type="checkbox" name="protected" ${env.protected ? h`checked` : ''}> ${t.protect.tick}</label>` : ''}
     ${hasFeature(state, 'cash') ? keptField(env.id ? env : newKept(state)) : ''}
     ${hasFeature(state, 'payday') ? h`<label class="field"><span>On payday</span><select name="ruleType">
       ${option('none', 'Add nothing', rule.type)}${option('fixed', 'Add a fixed amount', rule.type)}${option('ask', 'Ask me how much', rule.type)}${option('remainder', 'Add everything left over', rule.type)}</select></label>

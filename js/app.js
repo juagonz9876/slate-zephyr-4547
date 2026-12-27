@@ -21,7 +21,7 @@ import { planActions } from './plan-actions.js';
 import { planList, planPage } from './plan-views.js';
 import { planOf } from './plans.js';
 import { cashActions } from './cash-actions.js';
-import { checklistPage, noteText, noteTitle, placeIn, totalPage } from './cash-views.js';
+import { checklistPage, noteText, placeIn, totalPage } from './cash-views.js';
 import { notesOf } from './cash.js';
 import { tabActions } from './tab-actions.js';
 import { owedToMe, personTab } from './tab-views.js';
@@ -29,7 +29,7 @@ import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -547,8 +547,8 @@ function tried(change) {
 }
 
 /** Every envelope a change would touch, with its balance before and after. Tried on a copy, so mistakes show up here too. */
-function effects(change, draft = tried(change)) {
-  return draft.envelopes.map((e) => ({ name: e.name, after: e.balanceCents, before: state.envelopes.find((x) => x.id === e.id)?.balanceCents ?? 0 }))
+function effects(change) {
+  return tried(change).envelopes.map((e) => ({ name: e.name, after: e.balanceCents, before: state.envelopes.find((x) => x.id === e.id)?.balanceCents ?? 0 }))
     .filter((e) => e.before !== e.after);
 }
 
@@ -558,15 +558,10 @@ const goesTo = (change) => `${effects(change).map((e) => `${e.name} goes to ${fo
 /** What a change would do to cash and bank that wasn't asked for, in words. Empty while Cash and bank is off. */
 const cashNotes = (change) => notesOf(tried(change)).map((n) => ` ${noteText(state, n)}`).join('');
 
-/** Never let a balance drop below zero, or take money from the place that wasn't chosen, without saying so first. One question for both. */
-async function okBelowZero(change) {
-  const draft = tried(change);
-  const [first, ...more] = effects(change, draft).filter((e) => e.after < 0 && e.after < e.before);
-  const notes = notesOf(draft);
-  if (!first) return !notes.length || ask(noteTitle(notes[0]), notes.map((n) => noteText(state, n)).join(' '), t.saveAnyway);
-  const says = (e) => `has ${formatMoney(e.before)} now and would end at ${formatMoney(e.after)}.`;
-  return ask(more.length ? 'Envelopes will go below zero' : `${first.name} will go below zero`,
-    [`${more.length ? first.name : 'It'} ${says(first)}`, ...more.map((e) => `${e.name} ${says(e)}`)].join(' '), 'Save anyway');
+/** Asks before a balance drops below zero, money comes from the place that wasn't chosen, or money leaves a protected envelope. One question for all. */
+async function okBelowZero(change, how) {
+  const warning = V.warningFor(state, tried(change), how);
+  return !warning || ask(warning.title, warning.message, t.saveAnyway);
 }
 
 const amountFrom = (data, key = 'amount') => {
@@ -620,7 +615,7 @@ const actions = {
   async undo() {
     const change = undoing;
     hideToast();
-    if (change && await okBelowZero(change)) await finish(change, 'Undone');
+    if (change && await okBelowZero(change, { fixing: true })) await finish(change, 'Undone');
   },
   afford() {
     openSheet('Can I afford this?', V.affordSheet(state), () => document.activeElement?.blur());
@@ -725,6 +720,7 @@ const actions = {
         name: data.get('name'), icon: data.get('icon'), color: data.get('color'),
         targetCents: data.get('target').trim() ? amountFrom(data, 'target') : null,
         countsTowardSpendable: data.has('spendable'), withdrawalNeeds: data.get('needs') || null, ...(data.has('kept') ? { kept: data.get('kept') } : {}),
+        ...(B.hasFeature(state, 'protect') ? { protected: data.has('protected') } : {}),
         rule: type === null ? kept : type === 'none' ? null : type !== 'fixed' ? { type } : {
           type, amountCents: amountFrom(data, 'ruleAmount'), capAtTarget: data.has('cap'), overflowToId: data.get('overflow') || null,
         },
@@ -1230,6 +1226,7 @@ function openLeftover() {
     const cents = amountFrom(data);
     const change = (s) => B.settleLeftover(s, cents, today, data.get('toId'));
     tryOut(change);
+    if (B.leavingProtected(state, tried(change)).length && !await okBelowZero(change)) return;
     await finish(change, cents ? 'Leftover moved' : 'Left where it is', (groupId) => (s) => B.voidGroup(s, groupId));
   });
 }
