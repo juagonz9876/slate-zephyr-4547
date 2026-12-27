@@ -54,6 +54,8 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/debt-views.js`, `js/debt-actions.js` | Screens, forms and buttons for "I owe" |
 | `js/plans.js` | Every rule for "Payoff plans": the calculator, payment dates, payments, and `verifyPlans()` |
 | `js/plan-views.js`, `js/plan-actions.js` | Screens, forms and buttons for payoff plans |
+| `js/cash.js` | Every rule for "Cash and bank", the payday checklist and "Total money", and `verifyCash()` |
+| `js/cash-views.js`, `js/cash-actions.js` | Their screens, forms and buttons, and the "Paid from" field for every other form |
 | `js/pdf.js` | Writes the PDF by hand, with no library |
 | `js/text.js` | The words for everything added since 1.9.0, by language |
 | `js/search.js` | The one search used by History and Spending, and the names of entry types |
@@ -107,6 +109,15 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   calculator, written on its own. Never make one use the other. Nothing changes the schedule by itself: only "Change plan" (spreading again) and moving one date do, and what is paid stays.
 - The target can't be after the deadline or before the first payment. No interest is calculated, and the note about deferred interest stays on the form and the plan's page.
 - `verifyPlans()` checks the raw plans before every save and on every restore. Extend it, and its list of damages in `tests/plans.test.mjs`, for every new field.
+- Cash and bank (since 1.15.0, `settings.features.cash`, `checklist` and `totals`, each off until turned on in Settings): `state.cash`. The header of `js/cash.js` describes the records.
+  It only says where money is kept. It never changes a balance, and **Left to spend never looks at it**: only `countsTowardSpendable` and the main envelope decide. A test checks.
+  The checklist turns on payday rules and Cash and bank, and Total money turns on Cash and bank. Turning Cash and bank off warns first and turns both off.
+- History entries carry `place`, `hand` and `bank`, set only by `placeNew()` and `placeChanged()` from `addEntry()` and `change()`. Hand plus bank is the entry's amount. No parts means bank.
+  `settle()` is the one rule for running short: a place never goes below zero while the other has money. What it did is a note (`notesOf`), which `okBelowZero()` shows before saving.
+- A paycheck always lands in the bank. A tick moves its money to cash. Undoing a paycheck takes its ticks with it, and bringing it back restores them.
+- New envelopes start on the quick start's answer (`newKept`), or bank if it was closed. Total money only reads, and never mentions what the person owes.
+- `verifyCash()` works from the raw records and checks hand plus bank against every balance before each save and on every restore. Extend it, and its list of damages in `tests/cash.test.mjs`, for every new field.
+  That file also has a second calculator, written on its own. Never make one use the other. A new way to move money needs a line in its `movements()`.
 - New words go in `js/text.js`, never inside screens or rules. A test checks this. Older screens still hold their own words.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
@@ -168,5 +179,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Interest (built, 1.11.0):** simple or compound rates on a tab with a cap, interest in payments and statements, and "What could I have earned?".
 - **I owe (built, 1.13.0):** debts to others with payments, optional exact dates and forgiven amounts. No interest.
 - **Payoff plans (built, 1.14.0):** a calculator and payment tracking for one purchase with a deadline. No interest.
+- **Cash and bank (built, 1.15.0):** the split per envelope, the payday checklist and Total money. Protected envelopes are a separate version for later.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

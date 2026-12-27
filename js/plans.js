@@ -7,6 +7,7 @@
 //   every         'weekly', 'biweekly' or 'monthly'
 //   schedule      [{ date, cents }], oldest first. It always adds up to exactly the total.
 //   entries       [{ id, amountCents, date, envelopeId }], the payments. envelopeId is null if it was paid before using the app.
+//                 place is 'hand' or 'bank', only on payments made while Cash and bank is on. cash.js explains it.
 //
 // Plans and payments keep earlier versions in `edits`. Deleted ones stay, marked `voided`, and can be brought back.
 // A deleted plan keeps its payments as they were. They just don't count until it is back.
@@ -18,6 +19,7 @@
 // engine.js and this file use each other's functions. That is safe because neither calls the other while loading.
 
 import { BudgetError, addEntry, change, getEnvelope, newId } from './engine.js';
+import { editPlace, placeFor, recordPlace } from './cash.js';
 import { addDays, addMonths, dayIn, fullDate, isDate, monthOf } from './dates.js';
 import { MAX_CENTS, formatMoney } from './money.js';
 import { t } from './text.js';
@@ -133,9 +135,9 @@ function sync(state, plan, x, at) {
   if (plan.voided || x.voided || !x.envelopeId) {
     if (entry && !entry.voided) change(state, entry, { amountCents: 0, voided: true }, at);
   } else if (entry) {
-    change(state, entry, { amountCents: -x.amountCents, date: x.date, envelopeId: x.envelopeId, voided: undefined }, at);
+    change(state, entry, { amountCents: -x.amountCents, date: x.date, envelopeId: x.envelopeId, voided: undefined, ...placeFor(state, entry, x.place) }, at);
     delete entry.voided;
-  } else addEntry(state, { envelopeId: x.envelopeId, amountCents: -x.amountCents, date: x.date, type: 'plan', source: 'payoff plan', groupId: x.id });
+  } else addEntry(state, { envelopeId: x.envelopeId, amountCents: -x.amountCents, date: x.date, type: 'plan', source: 'payoff plan', groupId: x.id, place: x.place });
 }
 const syncPlan = (state, plan, at) => plan.entries.forEach((x) => sync(state, plan, x, at));
 
@@ -146,7 +148,7 @@ function checkPlan(state, plan) {
 }
 
 const PLAN = ['name', 'totalCents', 'start', 'months', 'deadline', 'target', 'every', 'schedule', 'voided'];
-const ENTRY = ['amountCents', 'date', 'envelopeId', 'voided'];
+const ENTRY = ['amountCents', 'date', 'envelopeId', 'place', 'voided'];
 const snapshot = (x, keys) => structuredClone(Object.fromEntries(keys.filter((k) => x[k] !== undefined).map((k) => [k, x[k]])));
 
 /** Changes a plan or one of its payments and the envelope side, and keeps what it said before in `edits`. */
@@ -158,13 +160,14 @@ function changeRecord(state, plan, x, keys, next) {
   x.edits = [...(x.edits ?? []), { at, ...before }];
   Object.assign(x, structuredClone(after), { edited: true });
   if (!x.voided) delete x.voided;
+  if (!x.place) delete x.place;
   checkPlan(state, plan);
   syncPlan(state, plan, at);
   return x;
 }
 const undoRecord = (state, plan, x, keys) => {
   const { at, ...was } = x.edits?.at(-1) ?? fail(t.errors.noEarlier);
-  return changeRecord(state, plan, x, keys, { voided: undefined, ...was });
+  return changeRecord(state, plan, x, keys, { voided: undefined, place: undefined, ...was });
 };
 
 const usable = (x) => (x.voided ? fail(t.errors.editDeleted) : x);
@@ -266,7 +269,7 @@ export const undoPlan = (state, id) => { const plan = getPlan(state, id); return
 
 const newEntry = (fields) => ({ id: newId('planpart'), ...fields, edited: false, createdAt: new Date().toISOString() });
 
-function readPayment(state, plan, { amountCents, date, envelopeId, today }, before = null) {
+function readPayment(state, plan, { amountCents, date, envelopeId, today, place }, before = null) {
   if (!isDate(date)) fail(t.errors.date);
   if (date > today) fail(t.errors.future);
   const { left } = planSums(plan, before?.id);
@@ -274,7 +277,7 @@ function readPayment(state, plan, { amountCents, date, envelopeId, today }, befo
   needAmount(amountCents);
   if (amountCents > left) fail(say.tooMuch(plan.name, formatMoney(left), formatMoney(amountCents)));
   if (envelopeId !== null && envelopeId !== before?.envelopeId && !state.envelopes.some((e) => e.id === envelopeId && !e.archived)) fail(say.source);
-  return { amountCents, date, envelopeId };
+  return { amountCents, date, envelopeId, ...(before ? editPlace(state, place) : recordPlace(state, place)) };
 }
 
 /** envelopeId null is a payment made before using the app. */

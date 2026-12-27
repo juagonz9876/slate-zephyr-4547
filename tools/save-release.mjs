@@ -93,6 +93,19 @@ if (P) {
   P.payPlan(s, old.id, { ...pay, amountCents: 200 });
   P.voidPlan(s, old.id);
 }
+const C = await load('js/cash.js').catch(() => null); // cash and bank exists since 1.15.0
+if (C) {
+  const on = { date: DAY, today: DAY };
+  B.setFeature(s, 'totals', true, DAY);
+  B.setFeature(s, 'checklist', true, DAY);
+  C.startCash(s, 'each', DAY, { 'env-savings': { kept: 'hand', handCents: 1500 }, 'env-spending': { kept: 'hand', handCents: null } });
+  const [{ groupId }] = B.savePayday(s, { payCents: 22000, ...on });
+  const tick = C.tickEnvelope(s, groupId, 'env-savings', { today: DAY });
+  C.editCash(s, tick.id, { ...on, amountCents: 3000 });
+  C.voidCash(s, C.moveCash(s, { ...on, envelopeId: 'env-business', to: 'hand', amountCents: 500 }).id);
+  const x = B.addPurchase(s, { ...on, envelopeId: 'env-savings', amountCents: 5000, note: 'Paid from both', categoryId: 'cat-other', place: 'hand' });
+  B.editEntry(s, x.id, { ...on, amountCents: 5100, note: 'Paid from both', categoryId: 'cat-other', place: 'hand' });
+}
 B.setLockAfter?.(s, 'now');
 B.setBackupEvery?.(s, 14);
 B.checkState(s);

@@ -15,6 +15,8 @@ import { totalIOwe } from './debts.js';
 import { planNotices } from './plan-views.js';
 import { totalOnPlans } from './plans.js';
 import { lentOut, owedOn } from './tabs.js';
+import { newKept } from './cash.js';
+import { cashMoves, checklistLink, checklistNotices, keptField, moveButton, placeField, placeWord, splitLine, totalButton } from './cash-views.js';
 import { t } from './text.js';
 
 export const option = (value, label, selected) => h`<option value="${value}" ${value === selected ? h`selected` : ''}>${label}</option>`;
@@ -46,7 +48,7 @@ function entryRow(state, entry, today, { showEnvelope = true } = {}) {
   const label = entryLabel(state, entry);
   const title = entry.note || (entry.type === 'transfer' ? moveLabel(state, entry) : label);
   const said = new Set([title.toLowerCase()]); // never says the same thing twice, such as "Food · Food"
-  const facts = [showEnvelope && env.name, category?.name ?? label].filter((x) => x && !said.has(x.toLowerCase()) && said.add(x.toLowerCase()));
+  const facts = [showEnvelope && env.name, category?.name ?? label, hasFeature(state, 'cash') && placeWord(entry)].filter((x) => x && !said.has(x.toLowerCase()) && said.add(x.toLowerCase()));
   return h`<li><button class="row ${entry.voided ? 'void' : ''}" data-act="entry" data-id="${entry.id}">
     ${entryIcon(env, entry)}
     <span class="grow">
@@ -117,12 +119,13 @@ export function home(state, today) {
     ${below.map((e) => h`<div class="notice alert"><strong>${e.name} is below zero.</strong>
       It is short by <span class="num">${formatMoney(-e.balanceCents)}</span>.</div>`)}
     ${plansOn ? planNotices(state, today) : ''}
+    ${hasFeature(state, 'checklist') ? checklistNotices(state) : ''}
     <section class="hero">
       ${envelopes.length ? h`${leftHero(state, today)}
         <div class="pair even"><button class="btn main" data-act="purchase">Add purchase</button>
           <button class="btn" data-act="afford">Can I afford this?</button></div>
         ${quickButtons(state)}
-        ${owing.length > 1 ? h`<div class="pair even">${owing.slice(0, 2)}</div>${owing.slice(2)}` : owing}` : h`<h1>Home</h1>${oweOn || plansOn ? owing : ''}`}
+        ${owing.length > 1 ? h`<div class="pair even">${owing.slice(0, 2)}</div>${owing.slice(2)}` : owing}${hasFeature(state, 'totals') ? totalButton() : ''}` : h`<h1>Home</h1>${oweOn || plansOn ? owing : ''}`}
     </section>
     <h2 style="margin-top:8px">Envelopes</h2>
     ${envelopes.length ? '' : h`<div class="card stack"><p>An envelope holds money for one purpose, such as groceries or a trip.</p>
@@ -167,14 +170,17 @@ export function envelope(state, id, today, limit) {
       <div class="top"><h1>${e.icon} ${e.name}</h1>${e.archived ? '' : h`<button class="btn small-btn" data-act="edit-envelope" data-id="${id}">${t.changeEnvelope}</button>`}</div>
       <span class="big num ${e.balanceCents < 0 ? 'bad' : ''}">${formatMoney(e.balanceCents)}</span>
       ${lent ? h`<p style="margin-top:6px"><strong>${t.available(formatMoney(e.balanceCents), formatMoney(lent))}</strong></p>` : ''}
+      ${splitLine(state, id)}
       ${meter(e)}
       <p class="muted" style="margin:8px 0 14px">${hasFeature(state, 'payday') ? h`${describeRule(state, e)}. ` : ''}${e.countsTowardSpendable ? 'Counts in Left to spend.' : 'Not counted in Left to spend.'}</p>
       ${e.archived ? h`<p class="tag">archived</p>` : h`<div class="pair">
         <button class="btn main" data-act="move" data-id="${id}" data-dir="in">Add money</button>
         <button class="btn" data-act="move" data-id="${id}" data-dir="out">Take money out</button></div>
         ${activeEnvelopes(state).length > 1 ? h`<button class="btn" style="margin-top:10px" data-act="transfer" data-id="${id}">Move to another envelope</button>` : ''}
-        ${lentOn ? h`<button class="btn" style="margin-top:10px" data-act="lend" data-id="${id}">${t.lendFrom}</button>` : ''}`}
+        ${lentOn ? h`<button class="btn" style="margin-top:10px" data-act="lend" data-id="${id}">${t.lendFrom}</button>` : ''}
+        ${hasFeature(state, 'cash') ? moveButton(id) : ''}`}
     </section>
+    ${hasFeature(state, 'cash') ? cashMoves(state, id, today) : ''}
     <h2>History</h2>
     ${entries.length ? h`<ul class="rows">${entries.slice(0, limit).map((x) => entryRow(state, x, today, { showEnvelope: false }))}</ul>`
       : h`<div class="card muted">No history yet.</div>`}
@@ -242,6 +248,7 @@ export function payday(state, form, plan, today) {
       ${recent.length ? h`<h2>Recent paychecks</h2><ul class="rows">${recent.map((p) => h`
         <li><div class="row ${p.voided ? 'void' : ''}"><span class="grow"><span class="title num">${formatMoney(p.totalCents)}</span>
           <span class="sub">${showDate(p.date, today)}${p.voided ? ' · undone' : ''}</span></span>
+          ${p.voided || !hasFeature(state, 'checklist') ? '' : checklistLink(state, p.groupId)}
           ${p.voided ? '' : h`<button class="link" data-act="undo-payday" data-id="${p.groupId}">Undo</button>`}</div></li>`)}</ul>` : ''}`;
   }
 
@@ -512,17 +519,17 @@ const categoryField = (state, selected) => h`<label class="field"><span>Category
 const envelopeField = (state, selected, label = 'Comes out of', name = 'envelopeId') => h`<label class="field"><span>${label}</span><select name="${name}">
   ${state.envelopes.filter((e) => !e.archived || e.id === selected).map((e) => option(e.id, `${e.name} (${formatMoney(e.balanceCents)})`, selected))}</select></label>`;
 
-export const purchaseSheet = (state, today) => h`${amountField()}${envelopeField(state, defaultPurchaseEnvelope(state))}
+export const purchaseSheet = (state, today) => h`${amountField()}${envelopeField(state, defaultPurchaseEnvelope(state))}${placeField(state, defaultPurchaseEnvelope(state))}
   ${noteField('What did it go toward?', '', 'protein bar at gym')}${categoryField(state)}${dateField(today, today)}${finish('Save purchase')}`;
 
-export const moveSheet = (env, dir, today) => h`${amountField()}
+export const moveSheet = (state, env, dir, today) => h`${amountField()}${placeField(state, env.id, { incoming: dir === 'in', from: '' })}
   ${noteField(dir === 'out' && env.withdrawalNeeds ? (env.withdrawalNeeds === 'reason' ? 'Reason' : 'Note') : 'Note (optional)')}
   ${dateField(today, today)}${finish(dir === 'in' ? 'Add money' : 'Take money out')}`;
 
 const moveFields = (state, fromId, toId) => h`${envelopeField(state, fromId, 'From', 'fromId')}${envelopeField(state, toId, 'To', 'toId')}`;
 
 export const transferSheet = (state, fromId, today) => h`${amountField()}
-  ${moveFields(state, fromId, activeEnvelopes(state).find((e) => e.id !== fromId)?.id)}
+  ${moveFields(state, fromId, activeEnvelopes(state).find((e) => e.id !== fromId)?.id)}${placeField(state, fromId, { from: 'fromId' })}
   ${noteField(getEnvelope(state, fromId).withdrawalNeeds ? 'Note' : 'Note (optional)')}${dateField(today, today)}${finish('Move money')}`;
 
 export const quickSheet = (state, item) => h`
@@ -569,7 +576,7 @@ export function entrySheet(state, entry, today) {
     if (entry.voided) return h`<p class="muted">${TYPE[entry.type]} · ${showDate(entry.date, today)}</p>
       <p>${formatMoney(amountCents)} from ${name(out)} to ${name(into)} was deleted, so it counts as $0.00.</p>${bringBack(entry)}${earlier}`;
     return h`<p class="muted">${TYPE[entry.type]} · ${showDate(entry.date, today)}</p>
-      ${amountField(amountCents)}${moveFields(state, out.envelopeId, into.envelopeId)}
+      ${amountField(amountCents)}${moveFields(state, out.envelopeId, into.envelopeId)}${placeField(state, out.envelopeId, { from: 'fromId', entry: out })}
       ${entry.type === 'transfer' ? h`${noteField('Note', entry.note)}${dateField(entry.date, today)}` : h`<p class="muted small">It keeps its date, the last day of its budget period.</p>`}
       <p class="muted small">Both envelopes change together.</p>${finish('Save changes')}${remove}${earlier}`;
   }
@@ -577,6 +584,7 @@ export function entrySheet(state, entry, today) {
     ${entry.voided ? h`<p>This ${what} was deleted, so it counts as $0.00.</p>${bringBack(entry)}` : h`
       ${amountField(entry.amountCents)}${noteField('Note', entry.note)}
       ${canChangeEnvelope(entry) ? envelopeField(state, entry.envelopeId, entry.type === 'deposit' ? 'Goes into' : 'Comes out of') : ''}
+      ${canChangeEnvelope(entry) ? placeField(state, entry.envelopeId, { incoming: entry.type === 'deposit', entry }) : ''}
       ${entry.type === 'purchase' ? categoryField(state, entry.categoryId) : ''}${dateField(entry.date, today)}
       ${entry.type === 'payday' ? h`<p class="muted small">This changes only ${env.name}. To redo the whole paycheck, use Undo on the Payday tab.</p>` : ''}
       ${finish('Save changes')}${remove}`}
@@ -595,6 +603,7 @@ export function envelopeSheet(state, env, colors, icons) {
     <label class="check"><input type="checkbox" name="spendable" ${env.countsTowardSpendable ? h`checked` : ''}> Count in Left to spend</label>
     <label class="field"><span>Taking money out</span><select name="needs">
       ${option('', 'Note is optional', env.withdrawalNeeds ?? '')}${option('note', 'Needs a note', env.withdrawalNeeds)}${option('reason', 'Needs a reason', env.withdrawalNeeds)}</select></label>
+    ${hasFeature(state, 'cash') ? keptField(env.id ? env : newKept(state)) : ''}
     ${hasFeature(state, 'payday') ? h`<label class="field"><span>On payday</span><select name="ruleType">
       ${option('none', 'Add nothing', rule.type)}${option('fixed', 'Add a fixed amount', rule.type)}${option('ask', 'Ask me how much', rule.type)}${option('remainder', 'Add everything left over', rule.type)}</select></label>
     <div class="stack" data-when="ruleType:fixed">

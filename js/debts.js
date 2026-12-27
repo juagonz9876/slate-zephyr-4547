@@ -5,6 +5,7 @@
 //   cash          null, or { envelopeId, cents }: borrowed cash that went into an envelope. It never follows the total.
 //   entries       [{ id, kind, amountCents, date, envelopeId }], kind 'paid' or 'forgiven'.
 //                 A payment's envelopeId is where it came out of, or null if it was paid before using the app.
+//   place         'hand' or 'bank', on cash and entries made while Cash and bank is on. cash.js explains it.
 //
 // Debts and entries keep earlier versions in `edits`. Deleted ones stay, marked `voided`, and can be brought back.
 // A deleted debt keeps its entries as they were. They just don't count until it is back.
@@ -16,6 +17,7 @@
 // engine.js and this file use each other's functions. That is safe because neither calls the other while loading.
 
 import { BudgetError, addEntry, change, getEnvelope, newId } from './engine.js';
+import { editPlace, placeFor, recordPlace } from './cash.js';
 import { isDate } from './dates.js';
 import { MAX_CENTS, formatMoney } from './money.js';
 import { t } from './text.js';
@@ -83,21 +85,21 @@ export function refuseIfIOwe(state) {
 
 // ---------- Changing debts ----------
 
-/** Makes one history entry match what it should be: `side` is { envelopeId, cents, date }, or null for none. */
+/** Makes one history entry match what it should be: `side` is { envelopeId, cents, date, place }, or null for none. */
 function sync(state, groupId, type, side, at) {
   const entry = state.history.find((x) => x.groupId === groupId && x.type === type);
   if (!side) {
     if (entry && !entry.voided) change(state, entry, { amountCents: 0, voided: true }, at);
   } else if (entry) {
-    change(state, entry, { amountCents: side.cents, date: side.date, envelopeId: side.envelopeId, voided: undefined }, at);
+    change(state, entry, { amountCents: side.cents, date: side.date, envelopeId: side.envelopeId, voided: undefined, ...placeFor(state, entry, side.place) }, at);
     delete entry.voided;
-  } else addEntry(state, { envelopeId: side.envelopeId, amountCents: side.cents, date: side.date, type, source: 'debt', groupId });
+  } else addEntry(state, { envelopeId: side.envelopeId, amountCents: side.cents, date: side.date, type, source: 'debt', groupId, place: side.place });
 }
 
 function syncDebt(state, debt, at) {
   sync(state, debt.id, 'borrowed', !debt.voided && debt.cash ? { ...debt.cash, date: debt.date } : null, at);
   for (const x of debt.entries) {
-    sync(state, x.id, 'debt', !debt.voided && !x.voided && x.envelopeId ? { envelopeId: x.envelopeId, cents: -x.amountCents, date: x.date } : null, at);
+    sync(state, x.id, 'debt', !debt.voided && !x.voided && x.envelopeId ? { envelopeId: x.envelopeId, cents: -x.amountCents, date: x.date, place: x.place } : null, at);
   }
 }
 
@@ -110,7 +112,7 @@ function checkDebt(state, debt) {
 }
 
 const DEBT = ['name', 'totalCents', 'date', 'schedule', 'cash', 'voided'];
-const ENTRY = ['amountCents', 'date', 'envelopeId', 'voided'];
+const ENTRY = ['amountCents', 'date', 'envelopeId', 'place', 'voided'];
 const snapshot = (x, keys) => structuredClone(Object.fromEntries(keys.filter((k) => x[k] !== undefined).map((k) => [k, x[k]])));
 
 /** Changes a debt or one of its entries and the envelope side, and keeps what it said before in `edits`. */
@@ -122,6 +124,7 @@ function changeRecord(state, debt, x, keys, next) {
   x.edits = [...(x.edits ?? []), { at, ...before }];
   Object.assign(x, structuredClone(after), { edited: true });
   if (!x.voided) delete x.voided;
+  if (!x.place) delete x.place;
   checkDebt(state, debt);
   syncDebt(state, debt, at);
   return x;
@@ -129,7 +132,7 @@ function changeRecord(state, debt, x, keys, next) {
 
 const undoRecord = (state, debt, x, keys) => {
   const { at, ...was } = x.edits?.at(-1) ?? fail(t.errors.noEarlier);
-  return changeRecord(state, debt, x, keys, { voided: undefined, ...was });
+  return changeRecord(state, debt, x, keys, { voided: undefined, place: undefined, ...was });
 };
 
 const needAmount = (cents) => { if (!Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_CENTS) fail(t.errors.positive); };
@@ -153,7 +156,7 @@ function readDebt(state, { name, totalCents, date, schedule = [], cash = null, t
   return {
     name: name.trim(), totalCents, date,
     schedule: schedule.map(({ date: day, cents }) => ({ date: day, cents })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
-    cash: cash && { envelopeId: cash.envelopeId, cents: cash.cents },
+    cash: cash && { envelopeId: cash.envelopeId, cents: cash.cents, ...(before?.cash?.place ? { place: before.cash.place } : {}), ...(before?.cash ? editPlace(state, cash.place) : recordPlace(state, cash.place)) },
   };
 }
 
@@ -190,7 +193,7 @@ export const undoDebt = (state, id) => { const debt = getDebt(state, id); return
 const usable = (x) => (x.voided ? fail(t.errors.editDeleted) : x);
 const newEntry = (kind, fields) => ({ id: newId('debtpart'), kind, ...fields, edited: false, createdAt: new Date().toISOString() });
 
-function readEntry(state, debt, kind, { amountCents, date, envelopeId = null, today }, before = null) {
+function readEntry(state, debt, kind, { amountCents, date, envelopeId = null, today, place }, before = null) {
   needDate(date, today);
   const { left } = sumsOf(debt, before?.id);
   const cents = amountCents === null && kind === 'forgiven' ? left : amountCents; // empty means everything left
@@ -198,7 +201,7 @@ function readEntry(state, debt, kind, { amountCents, date, envelopeId = null, to
   needAmount(cents);
   if (cents > left) fail(say.tooMuch(debt.name, formatMoney(left), formatMoney(cents)));
   if (envelopeId !== null) needEnvelope(state, envelopeId, before?.envelopeId, say.source);
-  return { amountCents: cents, date, envelopeId: kind === 'paid' ? envelopeId : null };
+  return { amountCents: cents, date, envelopeId: kind === 'paid' ? envelopeId : null, ...(kind !== 'paid' ? {} : before ? editPlace(state, place) : recordPlace(state, place)) };
 }
 
 function addTo(state, debtId, kind, input) {

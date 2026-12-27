@@ -1,6 +1,7 @@
 // Screens and forms for "Payoff plans". Every word comes from text.js.
 
 import { daysBetween, fullDate, showDate } from './dates.js';
+import { placeField } from './cash-views.js';
 import { BudgetError, getEnvelope } from './engine.js';
 import { h } from './html.js';
 import { formatMoney, toInput } from './money.js';
@@ -167,7 +168,7 @@ const envelopeOptions = (state, selected) => state.envelopes.filter((e) => !e.ar
 export function planPaySheet(state, plan, today, x = null) {
   const now = x ? { amountCents: x.amountCents, envelopeId: x.envelopeId ?? 'before' } : suggestPlanPayment(state, plan, today);
   return h`${amountField(now.amountCents)}
-    ${field(t.comesFrom, h`<select name="envelopeId">${now.envelopeId ? '' : h`<option value="" selected>${p.choose}</option>`}${envelopeOptions(state, now.envelopeId)}${option('before', p.beforeApp, now.envelopeId)}</select>`)}
+    ${field(t.comesFrom, h`<select name="envelopeId">${now.envelopeId ? '' : h`<option value="" selected>${p.choose}</option>`}${envelopeOptions(state, now.envelopeId)}${option('before', p.beforeApp, now.envelopeId)}</select>`)}${placeField(state, now.envelopeId, { entry: x, when: true })}
     ${dateField(x?.date ?? today, today)}${finish(x ? t.saveChanges : t.save)}`;
 }
 

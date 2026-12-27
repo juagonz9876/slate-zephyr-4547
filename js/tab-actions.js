@@ -1,6 +1,7 @@
 // What the buttons for tabs and lending do. app.js passes in its own helpers for sheets, questions and saving.
 
 import { getEnvelope, voidEntry } from './engine.js';
+import { placeIn } from './cash-views.js';
 import { h } from './html.js';
 import { interestScreen, ratePreview, rateSheet, whatIfResult } from './interest-views.js';
 import { formatMoney } from './money.js';
@@ -14,7 +15,7 @@ import { t } from './text.js';
 /** Turns the payment or write-off form into what tabs.js expects. */
 function readCover(data, amountFrom, { blankIsAll = false } = {}) {
   const which = data.get('which');
-  const input = { which, date: data.get('date'), note: data.get('note') };
+  const input = { which, date: data.get('date'), note: data.get('note'), place: placeIn(data) };
   if (which === 'split') {
     const typed = (start) => Object.fromEntries([...data].filter(([k, v]) => k.startsWith(start) && v.trim()).map(([k]) => [k.slice(start.length), amountFrom(data, k)]));
     input.split = typed('part-');
@@ -80,7 +81,7 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
         const who = data.get('personId');
         const input = {
           kind: data.get('kind'), personId: who === 'new' ? null : who, newName: data.get('newName'), envelopeId: data.get('envelopeId') || null,
-          amountCents: amountFrom(data), date: data.get('date'), note: data.get('note'), today: today(),
+          amountCents: amountFrom(data), date: data.get('date'), note: data.get('note'), today: today(), place: placeIn(data),
         };
         await save((s) => T.lend(s, input), t.saved[input.kind], remove);
       });
@@ -106,7 +107,7 @@ export function tabActions({ budget, today, openSheet, ask, finish, okBelowZero,
           payment: () => { const input = { ...readCover(data, amountFrom), today: today() }; return (s) => T.editPayment(s, id, input); },
           writeoff: () => { const input = { ...readCover(data, amountFrom, { blankIsAll: true }), reason: data.get('reason'), today: today() }; return (s) => T.editWriteOff(s, id, input); },
         }[x.kind]?.() ?? ((input) => (s) => T.editLend(s, id, input))({
-          envelopeId: data.get('envelopeId') || null, amountCents: amountFrom(data), date: data.get('date'), note: data.get('note'), today: today(),
+          envelopeId: data.get('envelopeId') || null, amountCents: amountFrom(data), date: data.get('date'), note: data.get('note'), today: today(), place: placeIn(data),
         });
         await save(change, t.updated, takeBack(id));
       }, x.kind === 'payment' && !x.voided ? { personId: x.personId, x } : null);

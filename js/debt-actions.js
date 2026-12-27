@@ -2,6 +2,7 @@
 
 import * as D from './debts.js';
 import * as W from './debt-views.js';
+import { placeIn } from './cash-views.js';
 import { parseMoney } from './money.js';
 import { t } from './text.js';
 
@@ -22,11 +23,11 @@ export function debtActions({ budget, today, go, openSheet, ask, finish, okBelow
     const into = data.get('cashInto');
     return {
       name: data.get('name'), totalCents, schedule, date: data.get('date'), today: today(),
-      cash: into ? { envelopeId: into, cents: typed(data, 'cashAmount') ? amountFrom(data, 'cashAmount') : totalCents } : null,
+      cash: into ? { envelopeId: into, cents: typed(data, 'cashAmount') ? amountFrom(data, 'cashAmount') : totalCents, place: placeIn(data) } : null,
     };
   }
   /** "" is nothing chosen yet, which debts.js refuses. */
-  const readPayment = (data) => ({ amountCents: amountFrom(data), envelopeId: data.get('envelopeId') === 'before' ? null : data.get('envelopeId'), date: data.get('date'), today: today() });
+  const readPayment = (data) => ({ amountCents: amountFrom(data), envelopeId: data.get('envelopeId') === 'before' ? null : data.get('envelopeId'), date: data.get('date'), today: today(), place: placeIn(data) });
   const readForgiven = (data) => ({ amountCents: typed(data, 'amount') ? amountFrom(data) : null, date: data.get('date'), today: today() });
 
   const removeEntry = (x) => (s) => D.voidDebtEntry(s, x.id);

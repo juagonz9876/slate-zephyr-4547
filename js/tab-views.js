@@ -1,6 +1,7 @@
 // Screens and forms for tabs and lending. Every word comes from text.js.
 
 import { showDate } from './dates.js';
+import { placeField } from './cash-views.js';
 import { activeEnvelopes, getEnvelope, hasFeature } from './engine.js';
 import { h } from './html.js';
 import { rateNow } from './interest-views.js';
@@ -120,14 +121,18 @@ const moneyInput = (name, cents, hint = '0.00') => h`<input name="${name}" input
 const sourceField = (state, selected, canRecord) => field(t.comesFrom,
   h`<select name="envelopeId">${envelopeOptions(state, selected, selected)}${canRecord ? option('', t.justRecord, selected ?? '') : ''}</select>`, canRecord ? t.justRecordHelp : '');
 
+/** "Paid from", hidden for "Just record it". */
+const paidFrom = (state, envelopeId, entry) => placeField(state, envelopeId, { entry, when: true });
+
 export function lendSheet(state, { personId = '', envelopeId }, today) {
+  const source = envelopeId ?? state.settings.spendingEnvelopeId ?? activeEnvelopes(state)[0]?.id ?? '';
   const people = [...state.people].sort((a, b) => a.name.localeCompare(b.name));
   return h`${field(t.kind, h`<select name="kind">${option('charge', t.loan, 'charge')}${option('gift', t.gift, 'charge')}</select>`)}
     ${people.length ? field(t.who, h`<select name="personId">${people.map((p) => option(p.id, p.name, personId))}${option('new', t.someoneNew, personId || 'new')}</select>`)
       : h`<input type="hidden" name="personId" value="new">`}
     <div data-when="personId:new">${field(t.theirName, h`<input name="newName" maxlength="40" autocomplete="off">`)}</div>
     ${amountField()}${noteField(t.forWhat, '', t.forWhatHint)}
-    ${sourceField(state, envelopeId ?? state.settings.spendingEnvelopeId ?? activeEnvelopes(state)[0]?.id ?? '', true)}
+    ${sourceField(state, source, true)}${paidFrom(state, source)}
     ${dateField(today, today)}${finish(t.save)}`;
 }
 
@@ -157,6 +162,7 @@ export function paymentSheet(state, personId, today, { x = null, which = 'oldest
     ${field(t.goesTo, h`<select name="toId" data-cover>${fromEnvelope ? option('source', t.backToSource, toId) : ''}${now.toId === 'keep' ? option('keep', t.keepPlaces, toId) : ''}
       ${envelopeOptions(state, toId, toId)}</select>`)}
     ${fromEnvelope && recorded ? h`<div data-when="toId:source|keep">${field(t.fallback, h`<select name="fallbackId" data-cover>${envelopeOptions(state, main)}</select>`)}</div>` : ''}
+    ${placeField(state, toId, { incoming: true, from: 'toId', entry: x, home: open.find((c) => c.charge.envelopeId)?.charge.envelopeId ?? main })}
     ${noteField(t.noteOptional, x?.note)}
     ${dateField(x?.date ?? today, today)}
     <div id="cover-preview" class="muted" aria-live="polite">${t.previewEmpty}</div>
@@ -199,6 +205,6 @@ export function tabEntrySheet(state, x, today) {
       ${info.interest ? h`<li><span>${t.interest.title}</span><span class="num">${t.left(formatMoney(info.interest))}</span></li>` : ''}</ul>` : ''}
     ${info?.open || info?.interest ? h`<div class="pair"><button type="button" class="btn" data-act="pay" data-id="${x.personId}" data-charge="${x.id}">${t.payThis}</button>
       <button type="button" class="btn" data-act="write-off" data-id="${x.personId}" data-charge="${x.id}">${t.writeOffThis}</button></div>` : ''}
-    ${amountField(x.amountCents)}${noteField(t.forWhat, x.note)}${sourceField(state, x.envelopeId ?? '', x.kind === 'charge')}${dateField(x.date, today)}
+    ${amountField(x.amountCents)}${noteField(t.forWhat, x.note)}${sourceField(state, x.envelopeId ?? '', x.kind === 'charge')}${paidFrom(state, x.envelopeId ?? '', x)}${dateField(x.date, today)}
     ${x.envelopeId ? h`<p class="muted small">${t.linked}</p>` : ''}${finish(t.saveChanges)}${remove}${earlier}`;
 }

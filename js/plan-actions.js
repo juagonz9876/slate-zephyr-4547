@@ -1,6 +1,7 @@
 // Buttons and forms for "Payoff plans". app.js hands over the few things needed from it.
 
 import { fullDate, isDate, showDate } from './dates.js';
+import { placeIn } from './cash-views.js';
 import { formatMoney, parseMoney } from './money.js';
 import * as P from './plans.js';
 import * as W from './plan-views.js';
@@ -23,7 +24,7 @@ export function planActions({ budget, today, go, openSheet, ask, finish, okBelow
     every: data.get('every'), target: data.get('target'), first: data.get('first'), today: today(),
   });
   /** "" is nothing chosen yet, which plans.js refuses. */
-  const readPayment = (data) => ({ amountCents: amountFrom(data), envelopeId: data.get('envelopeId') === 'before' ? null : data.get('envelopeId'), date: data.get('date'), today: today() });
+  const readPayment = (data) => ({ amountCents: amountFrom(data), envelopeId: data.get('envelopeId') === 'before' ? null : data.get('envelopeId'), date: data.get('date'), today: today(), place: placeIn(data) });
 
   function showAnswer(form) {
     const data = new FormData(form);

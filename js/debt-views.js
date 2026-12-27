@@ -2,6 +2,7 @@
 
 import { showDate } from './dates.js';
 import { activeDebts, datesOf, getDebt, nextDate, suggestPayment, sumsOf, totalIOwe, undated } from './debts.js';
+import { placeField } from './cash-views.js';
 import { getEnvelope } from './engine.js';
 import { h } from './html.js';
 import { formatMoney, toInput } from './money.js';
@@ -107,7 +108,7 @@ export function debtSheet(state, debt, today) {
     <div class="stack" data-when="plan:dates"><div class="stack" id="date-rows">${debt?.schedule.length ? debt.schedule.map((x) => dateRow(x.date, toInput(x.cents))) : dateRow()}</div>
       <button type="button" class="btn" data-act="debt-add-date">${d.addDate}</button></div>
     ${field(d.cash, h`<select name="cashInto">${option('', d.noCash, debt?.cash?.envelopeId ?? '')}${envelopeOptions(state, debt?.cash?.envelopeId ?? '')}</select>`)}
-    <div class="stack" data-when="cashInto:${cashIds}">${field(d.cashAmount, money('cashAmount', debt?.cash?.cents), d.cashHelp)}${dateField(debt?.date ?? today, today)}</div>
+    <div class="stack" data-when="cashInto:${cashIds}">${field(d.cashAmount, money('cashAmount', debt?.cash?.cents), d.cashHelp)}${placeField(state, debt?.cash?.envelopeId ?? '', { incoming: true, from: 'cashInto', entry: debt?.cash })}${dateField(debt?.date ?? today, today)}</div>
     ${finish(debt ? t.saveChanges : t.save)}
     ${debt ? h`<button type="button" class="btn danger" data-act="debt-delete" data-id="${debt.id}">${d.deleteDebt}</button>` : ''}
     ${earlier(debt, (e) => d.was(e.name, formatMoney(e.totalCents)))}`;
@@ -118,7 +119,7 @@ const earlier = (x, line) => (x?.edits?.length ? h`<h3>${t.earlier}</h3><ul styl
 export function paySheet(state, debt, today, x = null) {
   const now = x ? { amountCents: x.amountCents, envelopeId: x.envelopeId ?? 'before' } : suggestPayment(state, debt);
   return h`${amountField(now.amountCents)}
-    ${field(t.comesFrom, h`<select name="envelopeId">${now.envelopeId ? '' : h`<option value="" selected>${d.choose}</option>`}${envelopeOptions(state, now.envelopeId)}${option('before', d.beforeApp, now.envelopeId)}</select>`)}
+    ${field(t.comesFrom, h`<select name="envelopeId">${now.envelopeId ? '' : h`<option value="" selected>${d.choose}</option>`}${envelopeOptions(state, now.envelopeId)}${option('before', d.beforeApp, now.envelopeId)}</select>`)}${placeField(state, now.envelopeId, { entry: x, when: true })}
     ${dateField(x?.date ?? today, today)}${finish(x ? t.saveChanges : t.save)}`;
 }
 

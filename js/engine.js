@@ -7,9 +7,12 @@ import { MAX_DIM, MODES, defaultLook } from './theme.js';
 import { refuseIfInterest, refuseIfLent, refuseIfOwed, tabEntryOf, undoTabEntry, verifyTabs, voidTabEntry } from './tabs.js';
 import { debtOf, refuseIfIOwe, verifyDebts } from './debts.js';
 import { planOf, refuseIfPlans, verifyPlans } from './plans.js';
+import {
+  CASH_SWITCHES, addChecklist, mirrored, newKept, placeChanged, placeNew, switchCash, tickAgainWith, untickWith, verifyCash,
+} from './cash.js';
 import { t } from './text.js';
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /** A problem the person can fix. The message is shown on screen as is. */
 export class BudgetError extends Error {}
@@ -43,7 +46,7 @@ export const balanceOn = (state, envelopeId, date) =>
 
 // ---------- The one place balances change ----------
 
-export function addEntry(state, { envelopeId, amountCents, date, type, note = '', source, ...extra }) {
+export function addEntry(state, { envelopeId, amountCents, date, type, note = '', source, place, parts, ...extra }) {
   const envelope = getEnvelope(state, envelopeId);
   if (!isCents(amountCents)) fail('That amount is not valid.');
   if (!isDate(date)) fail('Pick a valid date.');
@@ -53,6 +56,7 @@ export function addEntry(state, { envelopeId, amountCents, date, type, note = ''
   };
   envelope.balanceCents += amountCents;
   state.history.push(entry);
+  placeNew(state, entry, place, parts); // cash or bank, only while that is on
   return entry;
 }
 
@@ -62,17 +66,17 @@ const notFuture = (date, today) => {
   if (date > today) fail('The date can’t be in the future.');
 };
 
-export function deposit(state, { envelopeId, amountCents, date, note = '', today }) {
+export function deposit(state, { envelopeId, amountCents, date, note = '', today, place }) {
   needPositive(amountCents);
   notFuture(date, today);
-  return addEntry(state, { envelopeId, amountCents, date, type: 'deposit', note, source: 'manual' });
+  return addEntry(state, { envelopeId, amountCents, date, type: 'deposit', note, source: 'manual', place });
 }
 
-export function withdraw(state, { envelopeId, amountCents, date, note = '', today }) {
+export function withdraw(state, { envelopeId, amountCents, date, note = '', today, place }) {
   needPositive(amountCents);
   notFuture(date, today);
   needReason(state, envelopeId, note);
-  return addEntry(state, { envelopeId, amountCents: -amountCents, date, type: 'withdrawal', note, source: 'manual' });
+  return addEntry(state, { envelopeId, amountCents: -amountCents, date, type: 'withdrawal', note, source: 'manual', place });
 }
 
 /** Which envelope a new purchase starts on: the last one used, then the main spending one, then the first. */
@@ -86,7 +90,7 @@ export function defaultPurchaseEnvelope(state) {
 
 const needActive = (state, id) => activeEnvelopes(state).some((e) => e.id === id) || fail('Choose which envelope it comes out of.');
 
-export function addPurchase(state, { envelopeId = defaultPurchaseEnvelope(state), amountCents, date, note = '', categoryId, today }) {
+export function addPurchase(state, { envelopeId = defaultPurchaseEnvelope(state), amountCents, date, note = '', categoryId, today, place }) {
   needPositive(amountCents);
   notFuture(date, today);
   needActive(state, envelopeId);
@@ -94,20 +98,24 @@ export function addPurchase(state, { envelopeId = defaultPurchaseEnvelope(state)
   if (!state.categories.some((c) => c.id === categoryId)) fail('Pick a category.');
   return addEntry(state, {
     envelopeId, amountCents: -amountCents, date,
-    type: 'purchase', note, source: 'spending log', categoryId,
+    type: 'purchase', note, source: 'spending log', categoryId, place,
   });
 }
 
 /** Moves money between two envelopes: one entry out, one in, sharing a groupId. */
-export function transfer(state, { fromId, toId, amountCents, date, note = '', today }) {
+export function transfer(state, { fromId, toId, amountCents, date, note = '', today, place }) {
   needPositive(amountCents);
   notFuture(date, today);
   checkMove(state, fromId, toId);
   needReason(state, fromId, note);
   const groupId = newId('move');
-  const half = (envelopeId, cents) => addEntry(state, { envelopeId, amountCents: cents, date, type: 'transfer', note, source: 'manual', groupId });
-  half(toId, amountCents);
-  return half(fromId, -amountCents);
+  const half = (envelopeId, cents, parts) => addEntry(state, { envelopeId, amountCents: cents, date, type: 'transfer', note, source: 'manual', groupId, place, parts });
+  const out = half(fromId, -amountCents);
+  const into = half(toId, amountCents, mirrored(out)); // cash arrives as cash, and bank money as bank money
+  into.place = out.place;
+  if (!into.place) delete into.place;
+  state.history.splice(-2, 2, into, out);
+  return out;
 }
 
 function checkMove(state, fromId, toId) {
@@ -145,24 +153,25 @@ export function readMove(state, entry) {
 }
 
 /** Changes one entry and the balances with it. Nothing happens if nothing is different. Also used by tabs.js. */
-export function change(state, entry, next, at) {
+export function change(state, entry, next, at, parts) {
   if (Object.keys(next).every((k) => entry[k] === next[k])) return;
   const before = getEnvelope(state, entry.envelopeId);
   const after = getEnvelope(state, next.envelopeId ?? entry.envelopeId);
   const moves = before !== after || next.amountCents !== entry.amountCents;
   const hidden = moves && [before, after].find((e) => e.archived);
   if (hidden) fail(`Bring ${hidden.name} back in Settings first, so its money stays in view.`);
-  const { amountCents, date, note, categoryId, envelopeId, voided } = entry;
-  entry.edits = [...(entry.edits ?? []), { at, amountCents, date, note, categoryId, envelopeId, ...(voided ? { voided } : {}) }];
+  const { amountCents, date, note, categoryId, envelopeId, voided, place, hand, bank } = entry;
+  entry.edits = [...(entry.edits ?? []), { at, amountCents, date, note, categoryId, envelopeId, ...(voided ? { voided } : {}), ...(hand === undefined ? {} : { place, hand, bank }) }];
   before.balanceCents -= amountCents;
   Object.assign(entry, next, { edited: true });
   after.balanceCents += next.amountCents;
+  placeChanged(state, entry, parts);
 }
 
 /** Purchases, deposits and withdrawals can move to another envelope. Paychecks and payouts stay in theirs. */
 export const canChangeEnvelope = (entry) => ['purchase', 'deposit', 'withdrawal'].includes(entry.type);
 
-export function editEntry(state, entryId, { amountCents, date, note, categoryId, envelopeId, today }) {
+export function editEntry(state, entryId, { amountCents, date, note, categoryId, envelopeId, today, place }) {
   const entry = findEntry(state, entryId);
   if (entry.voided) fail('A deleted entry can’t be edited. Bring it back first.');
   if (tabEntryOf(state, entry)) fail(t.errors.together);
@@ -170,7 +179,7 @@ export function editEntry(state, entryId, { amountCents, date, note, categoryId,
   if (isMove(entry)) fail('Both halves of a move change together.');
   needPositive(amountCents);
   notFuture(date, today);
-  const next = { amountCents: entry.amountCents < 0 ? -amountCents : amountCents, date, note: note.trim() };
+  const next = { amountCents: entry.amountCents < 0 ? -amountCents : amountCents, date, note: note.trim(), ...(place ? { place } : {}) };
   if (canChangeEnvelope(entry)) {
     next.envelopeId = envelopeId ?? entry.envelopeId;
     if (next.envelopeId !== entry.envelopeId) needActive(state, next.envelopeId);
@@ -186,7 +195,7 @@ export function editEntry(state, entryId, { amountCents, date, note, categoryId,
 }
 
 /** Changes both halves of a transfer or leftover move. A leftover keeps its date, because it belongs to that period. */
-export function editMove(state, entryId, { amountCents, date, note, fromId, toId, today }) {
+export function editMove(state, entryId, { amountCents, date, note, fromId, toId, today, place }) {
   const entry = findEntry(state, entryId);
   if (entry.voided) fail('A deleted move can’t be edited. Bring it back first.');
   const { out, into } = readMove(state, entry);
@@ -196,8 +205,9 @@ export function editMove(state, entryId, { amountCents, date, note, fromId, toId
   notFuture(same.date, today);
   if (entry.type === 'transfer') needReason(state, fromId, note);
   const at = new Date().toISOString();
-  change(state, out, { ...same, amountCents: -amountCents, envelopeId: fromId }, at);
-  change(state, into, { ...same, amountCents, envelopeId: toId }, at);
+  const chosen = place ? { place } : {};
+  change(state, out, { ...same, amountCents: -amountCents, envelopeId: fromId, ...chosen }, at);
+  change(state, into, { ...same, amountCents, envelopeId: toId, ...chosen }, at, mirrored(out));
   return entry;
 }
 
@@ -208,6 +218,7 @@ export function voidEntry(state, entryId) {
   if (onTab) { voidTabEntry(state, onTab.id); return entry; }
   refuseLinked(state, entry);
   const at = new Date().toISOString();
+  if (!entry.voided) untickWith(state, entry);
   if (!entry.voided) partsOf(state, entry).filter((h) => !h.voided).forEach((h) => change(state, h, { amountCents: 0, voided: true }, at));
   return entry;
 }
@@ -232,21 +243,22 @@ export function undoChange(state, entryId) {
     if (!was || !isCents(was.amountCents) || !isDate(was.date)) fail('There is no earlier version to go back to.');
     change(state, h, {
       amountCents: was.amountCents, date: was.date, note: was.note, envelopeId: was.envelopeId ?? h.envelopeId, voided: was.voided,
-      ...(was.categoryId ? { categoryId: was.categoryId } : {}),
+      ...(was.categoryId ? { categoryId: was.categoryId } : {}), ...(was.place ? { place: was.place } : {}),
     }, at);
     if (!h.voided) delete h.voided;
+    tickAgainWith(state, h);
   }
   return entry;
 }
 
-/** True when every envelope still equals the sum of its history, and every tab, debt and plan adds up. Checked before every save. */
+/** True when every envelope still equals the sum of its history, and every tab, debt and plan adds up, and so do cash and bank. Checked before every save. */
 export function balancesHold(before, after) {
   const gaps = (state) => {
     const found = new Map(state.envelopes.map((e) => [e.id, e.balanceCents]));
     for (const h of state.history) found.set(h.envelopeId, found.get(h.envelopeId) - h.amountCents);
     return found;
   };
-  try { verifyTabs(after); verifyDebts(after); verifyPlans(after); } catch (error) { console.error(error); return false; }
+  try { verifyTabs(after); verifyDebts(after); verifyPlans(after); verifyCash(after); } catch (error) { console.error(error); return false; }
   const old = gaps(before);
   return [...gaps(after)].every(([id, gap]) => gap === 0 || gap === old.get(id));
 }
@@ -287,7 +299,10 @@ export function quickPurchase(state, id, today) {
 
 // ---------- Left to spend, and "Can I afford this?" ----------
 
-/** What the envelopes chosen for "Left to spend" hold. With none chosen, it uses the main spending envelope. */
+/**
+ * What the envelopes chosen for "Left to spend" hold. With none chosen, it uses the main spending envelope.
+ * Only those settings decide. Whether the money is cash or in the bank never does.
+ */
 export function leftToSpend(state) {
   const active = activeEnvelopes(state);
   const main = state.settings.spendingEnvelopeId;
@@ -392,6 +407,7 @@ export function savePayday(state, input) {
     throw new Error('Payday split does not add up to the paycheck');
   }
   const groupId = newId('pay');
+  addChecklist(state, groupId);
   return lines.map(({ envelopeId, amountCents, note }) =>
     addEntry(state, { envelopeId, amountCents, date: input.date, type: 'payday', note, source: 'payday', groupId }));
 }
@@ -475,9 +491,11 @@ export function setFeature(state, name, on, today) {
   if (name === 'owing' && !on) refuseIfIOwe(state);
   if (name === 'payoff' && !on) refuseIfPlans(state);
   if (['lending', 'interest'].includes(name) && !on) refuseIfInterest(state, today);
+  if (CASH_SWITCHES.includes(name)) { switchCash(state, name, on, today); return; }
   if (name !== 'cushion') {
     const { features } = state.settings;
     features[name] = on;
+    if (name === 'payday' && !on) features.checklist = false; // it needs paychecks
     if (name === 'weekly' && !on) features.reset = false; // leftovers need budget periods
     if (name === 'lending' && !on) features.statements = features.interest = false; // both need tabs
     if (['statements', 'interest'].includes(name) && on) features.lending = true;
@@ -491,7 +509,7 @@ export function setFeature(state, name, on, today) {
   const cushion = state.envelopes.find((e) => e.cushion);
   if (!on) state.envelopes.filter((e) => e.cushion && !e.archived).forEach((e) => archiveEnvelope(state, e.id));
   else if (cushion) unarchiveEnvelope(state, cushion.id);
-  else state.envelopes.push(newCushion());
+  else state.envelopes.push({ ...newCushion(), ...newKept(state) });
 }
 
 export const newCushion = () => ({
@@ -567,11 +585,11 @@ export function settleLeftover(state, amountCents, today, chosenId = null) {
   startReset(state, today);
   if (!amountCents) return null;
   const groupId = newId('week');
-  const move = (envelopeId, cents) => addEntry(state, {
+  const move = (envelopeId, cents, out) => addEntry(state, {
     envelopeId, amountCents: cents, date: pending.period.end, type: 'leftover', note: 'Weekly leftover', source: 'weekly reset', groupId,
+    place: out?.place, parts: out && mirrored(out),
   });
-  move(pending.fromId, -amountCents);
-  move(toId, amountCents);
+  move(toId, amountCents, move(pending.fromId, -amountCents));
   return groupId;
 }
 
@@ -651,9 +669,12 @@ export function saveEnvelope(state, id, fields) {
   const env = id ? getEnvelope(state, id) : { id: newId('env'), balanceCents: 0, archived: false };
   const next = { ...env };
   ENVELOPE_FIELDS.forEach((k) => { next[k] = fields[k]; });
+  if (fields.kept === 'hand') next.kept = 'hand';
+  else if (!id && !fields.kept) Object.assign(next, newKept(state));
   next.name = next.name.trim();
   checkEnvelope(state, next);
   Object.assign(env, next);
+  if (fields.kept === 'bank') delete env.kept;
   if (!id) state.envelopes.push(env);
   return env;
 }
@@ -689,13 +710,15 @@ export function unarchiveEnvelope(state, id) {
   env.archived = false;
 }
 
-/** Clears balances, history, tabs, debts and plans. Envelopes, rules and categories stay as they are set up. */
+/** Clears balances, history, tabs, debts, plans and cash moves. Envelopes, rules and categories stay as they are set up. */
 export function resetToEmpty(state, today) {
   state.history = [];
   state.people = [];
   state.tabEntries = [];
   state.debts = [];
   state.plans = [];
+  state.cash.moves = [];
+  state.cash.checklists = [];
   state.envelopes.forEach((e) => { e.balanceCents = 0; });
   state.scheduledPayouts.forEach((p) => startAfterToday(p, today));
   state.isSample = false;
@@ -780,6 +803,7 @@ export function upgrade(s) {
   if (s?.schemaVersion === 8) s = from8to9(s);
   if (s?.schemaVersion === 9) s = from9to10(s);
   if (s?.schemaVersion === 10) s = from10to11(s);
+  if (s?.schemaVersion === 11) s = from11to12(s);
   return s;
 }
 
@@ -861,6 +885,15 @@ function from10to11(s) {
   return { ...s, schemaVersion: 11, plans: [], settings: { ...s.settings, features: { ...s.settings.features, payoff: false } } };
 }
 
+/** Version 12 added "Cash and bank", the payday checklist and "Total money": one empty record, and three switches that are off. Nothing else changes. */
+function from11to12(s) {
+  if ('cash' in s || CASH_SWITCHES.some((f) => f in s.settings.features)) throw new Error('version 11 data can’t have cash and bank'); // never overwrite something unexpected
+  return {
+    ...s, schemaVersion: 12, cash: { start: 'bank', moves: [], checklists: [] },
+    settings: { ...s.settings, features: { ...s.settings.features, cash: false, checklist: false, totals: false } },
+  };
+}
+
 export function checkState(s) {
   const ok = (test, what) => { if (!test) throw new Error(what); };
   const str = (v) => typeof v === 'string';
@@ -910,6 +943,7 @@ export function checkState(s) {
   verifyTabs(s);
   verifyDebts(s);
   verifyPlans(s);
+  verifyCash(s);
   const { reset } = s.settings;
   ok(typeof s.settings.features.reset === 'boolean' && ['all', 'fixed'].includes(reset?.mode)
     && isCents(reset.amountCents) && reset.amountCents >= 0 && isDate(reset.handledWeek)

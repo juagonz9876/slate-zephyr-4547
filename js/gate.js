@@ -106,6 +106,9 @@ export const FEATURES = {
   interest: t.interestFeature,
   owing: t.debts.feature,
   payoff: t.plans.feature,
+  cash: t.cash.feature,
+  checklist: t.cash.checklistFeature,
+  totals: t.cash.totalsFeature,
 };
 
 const toggle = (id, details) => h`<div class="card"><label class="check"><input type="checkbox" name="${id}">

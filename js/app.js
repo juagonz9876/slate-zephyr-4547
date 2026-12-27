@@ -20,13 +20,16 @@ import { debtOf } from './debts.js';
 import { planActions } from './plan-actions.js';
 import { planList, planPage } from './plan-views.js';
 import { planOf } from './plans.js';
+import { cashActions } from './cash-actions.js';
+import { checklistPage, noteText, noteTitle, placeIn, totalPage } from './cash-views.js';
+import { notesOf } from './cash.js';
 import { tabActions } from './tab-actions.js';
 import { owedToMe, personTab } from './tab-views.js';
 import { tabEntryOf } from './tabs.js';
 import { t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -221,6 +224,8 @@ function render() {
     debt: () => B.hasFeature(state, 'owing') && debtPage(state, id, today),
     plans: () => B.hasFeature(state, 'payoff') && planList(state, today),
     plan: () => B.hasFeature(state, 'payoff') && planPage(state, id, today),
+    checklist: () => B.hasFeature(state, 'checklist') && checklistPage(state, id, today),
+    total: () => B.hasFeature(state, 'totals') && totalPage(state, today),
     appearance: () => V.appearance(state, !!photo, deviceLight.matches),
     welcome: () => welcomeScreen(storyStep, { replay: true }),
   }[screen];
@@ -230,7 +235,7 @@ function render() {
     if (!(error instanceof B.BudgetError)) throw error;
     main.innerHTML = V.home(state, today);
   }
-  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', plans: 'home', plan: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
+  $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', plans: 'home', plan: 'home', checklist: 'payday', total: 'home', appearance: 'settings', welcome: 'settings' }[screen] ?? screen);
 }
 
 let toastTimer;
@@ -534,10 +539,15 @@ function ask(title, message, yes, danger = false) {
   });
 }
 
-/** Every envelope a change would touch, with its balance before and after. Tried on a copy, so mistakes show up here too. */
-function effects(change) {
+/** A copy of the budget with a change made to it. Nothing is saved. */
+function tried(change) {
   const draft = structuredClone(state);
   change(draft);
+  return draft;
+}
+
+/** Every envelope a change would touch, with its balance before and after. Tried on a copy, so mistakes show up here too. */
+function effects(change, draft = tried(change)) {
   return draft.envelopes.map((e) => ({ name: e.name, after: e.balanceCents, before: state.envelopes.find((x) => x.id === e.id)?.balanceCents ?? 0 }))
     .filter((e) => e.before !== e.after);
 }
@@ -545,10 +555,15 @@ function effects(change) {
 /** "Food goes to $10.00 and Savings goes to $5.00." */
 const goesTo = (change) => `${effects(change).map((e) => `${e.name} goes to ${formatMoney(e.after)}`).join(' and ') || 'No balance changes'}.`;
 
-/** Never let a balance drop below zero without saying so first. */
+/** What a change would do to cash and bank that wasn't asked for, in words. Empty while Cash and bank is off. */
+const cashNotes = (change) => notesOf(tried(change)).map((n) => ` ${noteText(state, n)}`).join('');
+
+/** Never let a balance drop below zero, or take money from the place that wasn't chosen, without saying so first. One question for both. */
 async function okBelowZero(change) {
-  const [first, ...more] = effects(change).filter((e) => e.after < 0 && e.after < e.before);
-  if (!first) return true;
+  const draft = tried(change);
+  const [first, ...more] = effects(change, draft).filter((e) => e.after < 0 && e.after < e.before);
+  const notes = notesOf(draft);
+  if (!first) return !notes.length || ask(noteTitle(notes[0]), notes.map((n) => noteText(state, n)).join(' '), t.saveAnyway);
   const says = (e) => `has ${formatMoney(e.before)} now and would end at ${formatMoney(e.after)}.`;
   return ask(more.length ? 'Envelopes will go below zero' : `${first.name} will go below zero`,
     [`${more.length ? first.name : 'It'} ${says(first)}`, ...more.map((e) => `${e.name} ${says(e)}`)].join(' '), 'Save anyway');
@@ -562,7 +577,7 @@ const amountFrom = (data, key = 'amount') => {
 
 /** Saves a change and says so. `undo` gets the change's result and returns the change that takes it back. */
 async function finish(change, message, undo = null) {
-  const undoable = (s) => JSON.stringify([s?.history, s?.tabEntries, s?.people, s?.debts, s?.plans]);
+  const undoable = (s) => JSON.stringify([s?.history, s?.tabEntries, s?.people, s?.debts, s?.plans, s?.cash]);
   const before = undoable(state);
   const result = await commit(change);
   const same = before === undoable(state);
@@ -588,7 +603,7 @@ const actions = {
 
   purchase() {
     openSheet('Add purchase', V.purchaseSheet(state, today), async (data) => {
-      const input = { envelopeId: data.get('envelopeId'), amountCents: amountFrom(data), note: data.get('note'), categoryId: data.get('categoryId'), date: data.get('date'), today };
+      const input = { envelopeId: data.get('envelopeId'), amountCents: amountFrom(data), note: data.get('note'), categoryId: data.get('categoryId'), date: data.get('date'), today, place: placeIn(data) };
       const change = (s) => B.addPurchase(s, input);
       if (await okBelowZero(change)) await finish(change, 'Purchase saved', removeAdded);
     });
@@ -621,15 +636,15 @@ const actions = {
 
   move({ id, dir }) {
     const env = B.getEnvelope(state, id);
-    openSheet(dir === 'in' ? `Add to ${env.name}` : `Take from ${env.name}`, V.moveSheet(env, dir, today), async (data) => {
-      const input = { envelopeId: id, amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
+    openSheet(dir === 'in' ? `Add to ${env.name}` : `Take from ${env.name}`, V.moveSheet(state, env, dir, today), async (data) => {
+      const input = { envelopeId: id, amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today, place: placeIn(data) };
       const change = (s) => (dir === 'in' ? B.deposit : B.withdraw)(s, input);
       if (await okBelowZero(change)) await finish(change, dir === 'in' ? 'Money added' : 'Money taken out', removeAdded);
     });
   },
   transfer({ id }) {
     openSheet('Move money', V.transferSheet(state, id, today), async (data) => {
-      const input = { fromId: data.get('fromId'), toId: data.get('toId'), amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
+      const input = { fromId: data.get('fromId'), toId: data.get('toId'), amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today, place: placeIn(data) };
       const change = (s) => B.transfer(s, input);
       if (await okBelowZero(change)) await finish(change, 'Money moved', removeAdded);
     });
@@ -647,7 +662,7 @@ const actions = {
     if (onPlan) { actions['plan-entry']({ id: onPlan.x.id }); return; }
     openSheet(entry.voided ? 'Deleted entry' : 'Edit entry', V.entrySheet(state, entry, today), async (data) => {
       if (entry.voided) return;
-      const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today };
+      const input = { amountCents: amountFrom(data), note: data.get('note'), date: data.get('date'), today, place: placeIn(data) };
       const change = B.isMove(entry)
         ? (s) => B.editMove(s, id, { ...input, fromId: data.get('fromId'), toId: data.get('toId') })
         : (s) => B.editEntry(s, id, { ...input, categoryId: data.get('categoryId'), envelopeId: data.get('envelopeId') ?? entry.envelopeId });
@@ -657,7 +672,7 @@ const actions = {
 
   async void({ id }) {
     const change = (s) => B.voidEntry(s, id);
-    const yes = await ask('Delete this?', `${goesTo(change)} It stays in history, marked deleted, and you can bring it back.`, 'Delete', true);
+    const yes = await ask('Delete this?', `${goesTo(change)}${cashNotes(change)} It stays in history, marked deleted, and you can bring it back.`, 'Delete', true);
     if (yes) await finish(change, 'Deleted', takeBack(id));
   },
   async 'bring-back'({ id }) {
@@ -678,13 +693,13 @@ const actions = {
   },
   async 'pay-save'(_, button) {
     button.disabled = true;
-    await commit((s) => B.savePayday(s, { ...payForm, today }));
+    const [paid] = await commit((s) => B.savePayday(s, { ...payForm, today }));
     payForm = newPayForm();
-    go('home');
+    go(cash.nextAfterPayday(paid.groupId));
     toast('Payday saved');
   },
   async 'undo-payday'({ id }) {
-    const yes = await ask('Undo this paycheck?', 'Its money comes back out of every envelope. The entries stay in history, marked deleted.', 'Undo paycheck', true);
+    const yes = await ask('Undo this paycheck?', `Its money comes back out of every envelope. The entries stay in history, marked deleted.${cashNotes((s) => B.voidGroup(s, id))}`, 'Undo paycheck', true);
     const ids = state.history.filter((x) => x.groupId === id && !x.voided).map((x) => x.id);
     if (yes) await finish((s) => B.voidGroup(s, id), 'Paycheck undone', () => (s) => ids.forEach((x) => B.undoChange(s, x)));
   },
@@ -709,7 +724,7 @@ const actions = {
       const fields = {
         name: data.get('name'), icon: data.get('icon'), color: data.get('color'),
         targetCents: data.get('target').trim() ? amountFrom(data, 'target') : null,
-        countsTowardSpendable: data.has('spendable'), withdrawalNeeds: data.get('needs') || null,
+        countsTowardSpendable: data.has('spendable'), withdrawalNeeds: data.get('needs') || null, ...(data.has('kept') ? { kept: data.get('kept') } : {}),
         rule: type === null ? kept : type === 'none' ? null : type !== 'fixed' ? { type } : {
           type, amountCents: amountFrom(data, 'ruleAmount'), capAtTarget: data.has('cap'), overflowToId: data.get('overflow') || null,
         },
@@ -907,7 +922,8 @@ const actions = {
 const lending = tabActions({ budget: () => state, today: () => today, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut, toast, exportFile, shareText });
 const shared = { budget: () => state, today: () => today, go, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut };
 const payoff = planActions(shared);
-Object.assign(actions, lending.actions, debtActions(shared), payoff.actions);
+const cash = cashActions({ ...shared, commit, render, toast, notesFrom: (change) => notesOf(tried(change)) });
+Object.assign(actions, lending.actions, debtActions(shared), payoff.actions, cash.actions);
 const losesTabs = () => (state?.people.length ? t.losesTabs(state.people.length) : '') + (state?.debts.length ? t.debts.loses(state.debts.length) : '')
   + (state?.plans.length ? t.plans.loses(state.plans.length) : '');
 
@@ -1093,16 +1109,20 @@ document.addEventListener('change', async (event) => {
   try {
     if (el.form && el.name) {
       el.dataset.touched = '1';
+      cash.followEnvelope(el);
       syncForm(el.form);
     }
     if (el.dataset.show) lending.show(el.dataset.show, el.checked, route().split('/')[1]);
     if (el.dataset.feature) {
       const { feature } = el.dataset;
+      const before = { ...state.settings.features };
+      if (!await cash.okToSwitch(feature, el.checked)) { render(); return; }
       try { await commit((s) => B.setFeature(s, feature, el.checked, today)); } finally { render(); }
       payForm = newPayForm();
       resetPeriod();
-      toast(el.checked ? 'Turned on' : 'Turned off');
+      cash.switched(before, feature, el.checked);
     }
+    if (el.dataset.tick) await cash.tick(el.dataset.list, el.dataset.tick, el.checked);
     if (el.dataset.setting) {
       const key = el.dataset.setting;
       await commit((s) => {

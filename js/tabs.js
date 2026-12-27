@@ -7,6 +7,7 @@
 //   charge, gift    envelopeId is where the money came from. A charge can have null: "just record it".
 //   payment         parts: [{ chargeId, cents, envelopeId }], which charge it covers and where the money went
 //   writeoff        parts: [{ chargeId, cents }], and reason: 'forgiven' or 'gift'
+//   place           'hand' or 'bank', only on entries made while Cash and bank is on. cash.js explains it.
 //   interest        on payments and write-offs that cover interest: a list like parts, for each charge's interest.
 //                   amountCents is parts and interest together. Interest nobody has paid is never saved: it is worked out from the dates.
 //
@@ -16,6 +17,7 @@
 // engine.js and this file use each other's functions. That is safe because neither calls the other while loading.
 
 import { BudgetError, addEntry, change, deposit, getEnvelope, newId } from './engine.js';
+import { editPlace, placeFor, recordPlace } from './cash.js';
 import { isDate, showDate } from './dates.js';
 import {
   KINDS, PERIODS, RATE_CAP, earn, inOrder, interestDue, monthByMonth, overpaid, parseRate, withinCap, yearlyPercent,
@@ -170,7 +172,7 @@ function syncHistory(state, x, at) {
   const wanted = envelopeSide(x);
   const spare = [];
   const set = (h, side) => {
-    change(state, h, { amountCents: side.cents, date: x.date, note: x.note, envelopeId: side.envelopeId, voided: undefined }, at);
+    change(state, h, { amountCents: side.cents, date: x.date, note: x.note, envelopeId: side.envelopeId, voided: undefined, ...placeFor(state, h, x.place) }, at);
     delete h.voided;
     wanted.splice(wanted.indexOf(side), 1);
   };
@@ -185,7 +187,7 @@ function syncHistory(state, x, at) {
     else if (!h.voided) change(state, h, { amountCents: 0, voided: true }, at);
   }
   for (const { type, envelopeId, cents } of wanted) {
-    addEntry(state, { envelopeId, amountCents: cents, date: x.date, type, note: x.note, source: 'tab', groupId: x.id });
+    addEntry(state, { envelopeId, amountCents: cents, date: x.date, type, note: x.note, source: 'tab', groupId: x.id, place: x.place });
   }
 }
 
@@ -254,7 +256,7 @@ function addTabEntry(state, fields) {
   return x;
 }
 
-const CHANGEABLE = ['amountCents', 'date', 'note', 'envelopeId', 'parts', 'interest', 'reason', 'voided'];
+const CHANGEABLE = ['amountCents', 'date', 'note', 'envelopeId', 'parts', 'interest', 'reason', 'place', 'voided'];
 const snapshot = (x) => structuredClone(Object.fromEntries(CHANGEABLE.filter((k) => x[k] !== undefined).map((k) => [k, x[k]])));
 
 /** Changes one tab entry and its envelope side, and keeps what it said before in `edits`. */
@@ -267,6 +269,7 @@ function changeTabEntry(state, x, next) {
   Object.assign(x, structuredClone(after), { edited: true });
   if (!x.voided) delete x.voided;
   if (!x.interest) delete x.interest;
+  if (!x.place) delete x.place;
   syncHistory(state, x, at);
   checkTabs(state, x);
   return x;
@@ -279,7 +282,7 @@ export const voidTabEntry = (state, id) => changeTabEntry(state, getTabEntry(sta
 export function undoTabEntry(state, id) {
   const x = getTabEntry(state, id);
   const { at, ...was } = x.edits?.at(-1) ?? fail(say.noEarlier);
-  return changeTabEntry(state, x, { voided: undefined, interest: undefined, ...was });
+  return changeTabEntry(state, x, { voided: undefined, interest: undefined, place: undefined, ...was });
 }
 
 // ---------- People ----------
@@ -448,7 +451,7 @@ function checkSource(state, { kind, envelopeId, note }) {
  * Lends or gives money. With envelopeId null, a charge is only recorded and no envelope changes.
  * Give personId, or newName for someone without a tab.
  */
-export function lend(state, { kind = 'charge', personId = null, newName = '', envelopeId = null, amountCents, date, note, today }) {
+export function lend(state, { kind = 'charge', personId = null, newName = '', envelopeId = null, amountCents, date, note, today, place }) {
   checkBasics({ amountCents, date, today });
   checkSource(state, { kind, envelopeId, note });
   let person;
@@ -458,15 +461,15 @@ export function lend(state, { kind = 'charge', personId = null, newName = '', en
     person = { id: newId('person'), name: newName.trim() };
     state.people.push(person);
   }
-  return addTabEntry(state, { kind, personId: person.id, envelopeId, amountCents, date, note });
+  return addTabEntry(state, { kind, personId: person.id, envelopeId, amountCents, date, note, ...recordPlace(state, place) });
 }
 
-export function editLend(state, id, { envelopeId = null, amountCents, date, note, today }) {
+export function editLend(state, id, { envelopeId = null, amountCents, date, note, today, place }) {
   const x = editable(state, id);
   checkBasics({ amountCents, date, today });
   if (envelopeId !== x.envelopeId) checkSource(state, { kind: x.kind, envelopeId, note });
   else if (!note.trim()) fail(say.describe);
-  return changeTabEntry(state, x, { envelopeId, amountCents, date, note: note.trim() });
+  return changeTabEntry(state, x, { envelopeId, amountCents, date, note: note.trim(), ...editPlace(state, place) });
 }
 
 function editable(state, id) {
@@ -546,25 +549,25 @@ function checkPlaces(state, plan, before = null) {
 const refuseExtra = (state, personId, plan) => plan.extraCents
   && fail(say.tooMuch(getPerson(state, personId).name, formatMoney(sumOf(plan))));
 
-export function addPayment(state, { personId, date, note = '', today, ...input }) {
+export function addPayment(state, { personId, date, note = '', today, place, ...input }) {
   if (input.which !== 'split') checkBasics({ amountCents: input.amountCents, date, today });
   const plan = planPayment(state, personId, { ...input, date });
   refuseExtra(state, personId, plan);
   checkPlaces(state, plan);
   const amountCents = sumOf(plan);
   checkBasics({ amountCents, date, today });
-  return addTabEntry(state, { kind: 'payment', personId, amountCents, date, note, parts: plan.parts, ...withInterest(plan.interest) });
+  return addTabEntry(state, { kind: 'payment', personId, amountCents, date, note, parts: plan.parts, ...withInterest(plan.interest), ...recordPlace(state, place) });
 }
 
 /** Saves a payment that covers everything owed, and the rest as ordinary money in. Both are undone together. */
 export function addPaymentWithExtra(state, { extraToId, ...input }) {
   const { extraCents } = planPayment(state, input.personId, input);
   const payment = addPayment(state, { ...input, amountCents: input.amountCents - extraCents });
-  const extra = deposit(state, { envelopeId: extraToId, amountCents: extraCents, date: input.date, note: t.extraNote(getPerson(state, input.personId).name), today: input.today });
+  const extra = deposit(state, { envelopeId: extraToId, amountCents: extraCents, date: input.date, note: t.extraNote(getPerson(state, input.personId).name), today: input.today, place: input.place });
   return { payment, extra };
 }
 
-export function editPayment(state, id, { date, note = '', today, ...input }) {
+export function editPayment(state, id, { date, note = '', today, place, ...input }) {
   const x = editable(state, id);
   if (input.which !== 'split') checkBasics({ amountCents: input.amountCents, date, today });
   const plan = planPayment(state, x.personId, { ...input, date }, x);
@@ -572,7 +575,7 @@ export function editPayment(state, id, { date, note = '', today, ...input }) {
   checkPlaces(state, plan, x);
   const amountCents = sumOf(plan);
   checkBasics({ amountCents, date, today });
-  return changeTabEntry(state, x, { amountCents, date, note: note.trim(), parts: plan.parts, ...withInterest(plan.interest) });
+  return changeTabEntry(state, x, { amountCents, date, note: note.trim(), parts: plan.parts, ...withInterest(plan.interest), ...editPlace(state, place) });
 }
 
 function planWriteOff(state, personId, { date, today, ...input }, ignoreId = null) {

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from '../js/engine.js';
+import * as C from '../js/cash.js';
 import * as D from '../js/debts.js';
 import * as P from '../js/plans.js';
 import { tabEntryOf } from '../js/tabs.js';
@@ -14,6 +15,7 @@ import { sampleState } from './sample.mjs';
 function sameBudget(now, old) {
   for (const list of ['history', 'envelopes', 'categories', 'scheduledPayouts', 'isSample']) assert.deepEqual(now[list], old[list], list);
   for (const list of ['quickAdds', 'people', 'tabEntries', 'debts', 'plans']) assert.deepEqual(now[list], old[list] ?? [], list);
+  assert.deepEqual(now.cash, old.cash ?? { start: 'bank', moves: [], checklists: [] }, 'cash');
   const { features, reset, ...rest } = old.settings;
   for (const [key, value] of Object.entries(rest)) assert.deepEqual(now.settings[key], value, key);
   for (const [key, value] of Object.entries(features)) assert.equal(now.settings.features[key], value, key);
@@ -81,7 +83,13 @@ for (const { version, state, backup, passcode } of releases) {
 /** Makes one update step itself stop, by the data version it leads to: older data can't already have what that step adds. */
 const FORCED = [[7, (s) => { s.tabEntries = [{ id: 'unexpected' }]; }], [8, (s) => { s.settings.features.statements = 'unexpected'; }],
   [9, (s) => { s.settings.features.interest = 'unexpected'; }], [10, (s) => { s.debts = [{ id: 'unexpected' }]; }],
-  [11, (s) => { s.plans = [{ id: 'unexpected' }]; }]];
+  [11, (s) => { s.plans = [{ id: 'unexpected' }]; }], [12, (s) => { s.cash = { unexpected: true }; }]];
+
+/** Takes out what version 12 added, to compare with data from before it. */
+function withoutCash(s) {
+  delete s.cash;
+  for (const f of C.CASH_SWITCHES) delete s.settings.features[f];
+}
 
 test('updates: tabs and lending start switched off and empty', () => {
   for (const { state } of releases.filter((r) => r.state.schemaVersion < 7)) {
@@ -113,6 +121,7 @@ test('updates: "I owe" adds one empty list and a switch that is off, and rewrite
     delete s.settings.features.owing;
     delete s.plans; // added in version 11, with its switch
     delete s.settings.features.payoff;
+    withoutCash(s);
     assert.deepEqual({ ...s, schemaVersion: 9 }, state);
   }
   for (const { state } of releases.filter((r) => r.state.schemaVersion < 9)) assert.deepEqual(B.openSaved(JSON.stringify(state)).debts, []);
@@ -123,9 +132,25 @@ test('updates: payoff plans add one empty list and a switch that is off, and rew
     const { plans, ...s } = B.openSaved(JSON.stringify(state));
     assert.deepEqual([plans, s.settings.features.payoff], [[], false]);
     delete s.settings.features.payoff;
+    withoutCash(s);
     assert.deepEqual({ ...s, schemaVersion: 10 }, state);
   }
   for (const { state } of releases.filter((r) => r.state.schemaVersion < 10)) assert.deepEqual(B.openSaved(JSON.stringify(state)).plans, []);
+});
+
+test('updates: cash and bank adds one empty record and three switches that are off, and rewrites nothing', () => {
+  for (const { version, state } of releases.filter((r) => r.state.schemaVersion < 12)) {
+    const s = B.openSaved(JSON.stringify(state));
+    assert.deepEqual(C.CASH_SWITCHES.map((f) => s.settings.features[f]), [false, false, false]);
+    assert.doesNotMatch(JSON.stringify([s.history, s.envelopes, s.tabEntries, s.debts, s.plans]), /"(place|hand|bank|kept)"/);
+    if (state.schemaVersion === 11) { const old = structuredClone(s); withoutCash(old); assert.deepEqual({ ...old, schemaVersion: 11 }, state); }
+    // Turned on right after the update, everything is in the bank and no balance moves.
+    const before = JSON.stringify([s.envelopes, s.history, B.leftToSpend(s).cents]);
+    B.setFeature(s, 'cash', true, '2026-12-18');
+    assert.equal(JSON.stringify([s.envelopes, s.history, B.leftToSpend(s).cents]), before, version);
+    assert.ok(s.envelopes.every((e) => { const p = C.placesOf(s, e.id); return p.hand === 0 && p.bank === e.balanceCents; }));
+    B.checkState(s);
+  }
 });
 
 test('updates: every update step that is forced to fail stops there, and the saved data is not touched', () => {
