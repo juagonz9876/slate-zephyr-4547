@@ -36,10 +36,10 @@ test('welcome: the words live in one place, and there is a pair for each screen'
 
 test('welcome: short, with no amounts, and it names envelopes that setup really offers', () => {
   const { screens: story } = TEXT.en.welcome;
-  for (const [title, body] of story) assert.ok(title.length <= 30 && body.length <= 190, title);
+  for (const [i, [title, body]] of story.entries()) assert.ok(title.length <= 30 && body.length <= (i === STEPS - 1 ? 215 : 190), title); // the last one also says "as is"
   assert.doesNotMatch(JSON.stringify(story), /[$\d]/);
   for (const key of ['savings', 'food', 'spending']) assert.ok(story[0][1].includes(SUGGESTED[key].name), key);
-  for (const idea of [/envelope/, /payday/, /buy/, /Left to spend/, /every dollar a job/, /backup/]) assert.match(story.flat().join(' '), idea);
+  for (const idea of [/envelope/, /payday/, /buy/, /Left to spend/, /every dollar a job/, /backup/, /“as is”/, /Legal in Help/]) assert.match(story.flat().join(' '), idea);
 });
 
 /** Lists what is wrong with the story's extras, compared with the app's own list of optional features. */

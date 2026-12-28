@@ -53,7 +53,7 @@ test('spanish: every text is there, with the same blanks', () => {
 test('spanish: nothing was left in English', () => {
   const same = (en, es, path = '') => (typeof en === 'string' ? (en === es && /\p{L}{2}/u.test(en) ? [path] : []) : en && typeof en === 'object' ? Object.keys(en).flatMap((k) => same(en[k], es[k], `${path}.${k}`)) : []);
   assert.deepEqual(same(EN, ES).filter((p) => !/^\.help\.groups\.\d+\.1\.\d+\.(id|feature|see)/.test(p)),
-    ['.language.title', '.language.names.en', '.language.names.es', '.debts.total', '.cash.total', '.search.september', '.paydayPage.total', '.forms.color', '.setup.extras']);
+    ['.language.title', '.language.names.en', '.language.names.es', '.debts.total', '.cash.total', '.search.september', '.paydayPage.total', '.forms.color', '.setup.extras', `.help.groups.${EN.help.groups.length - 1}.0`]);
   const page = readFileSync(new URL('index.html', root), 'utf8');
   assert.ok(page.includes(`>${EN.opening}</p>`) && page.includes(`aria-label="${EN.mainMenu}"`)); // start.js replaces exactly these
 });
@@ -147,7 +147,7 @@ test('spanish: suggested passphrases are easy to type on any keyboard', () => {
 
 test('spanish: the welcome is as short as in English, and the help names real buttons', () => {
   assert.equal(W.STEPS, 4);
-  for (const [title, body] of ES.welcome.screens) assert.ok(title.length <= 30 && body.length <= 190, title);
+  for (const [i, [title, body]] of ES.welcome.screens.entries()) assert.ok(title.length <= 30 && body.length <= (i === W.STEPS - 1 ? 235 : 190), title); // the last one also says “tal cual”
   const page = String(W.welcomeScreen(ES.welcome.extrasOn));
   const lines = [...page.matchAll(/<li><strong>(.*?)<\/strong><span>(.*?)<\/span>/g)].map((m) => m[2]);
   for (const line of lines.slice(0, -1)) assert.ok(line.length <= 42, line);

@@ -110,15 +110,17 @@ async function fit(width, port) {
     ok(`${width} wide: ${r.seen} pages and ${r.sheets} forms fit`, r.found.length ? r.found : r.sheets > 20 || r.sheets);
     ok(`${width} wide: looking saved nothing`, r.saves.length ? r.saves : true);
     // Before there is a budget: the welcome, the lock and the setup.
-    await page.run('await wipe();await put("language","es")');
-    await page.load();
     const story = [];
-    for (let i = 0; i < 4; i++) {
-      story.push(...await page.run(`${MISFITS}const bad=misfits().map(x=>'welcome ${i + 1}: '+x);const b=q('.story .btn.main').getBoundingClientRect();if(b.bottom>innerHeight&&${width}>=375)bad.push('welcome ${i + 1}: the button is at '+b.bottom+' of '+innerHeight);if(${i}<3)q('.story .btn.main').click();else q('.story .btn.main').click();await w(300);return bad`));
+    for (const language of ['en', 'es']) {
+      await page.run(`await wipe();await put("language","${language}")`);
+      await page.load();
+      for (let i = 0; i < 4; i++) {
+        story.push(...await page.run(`${MISFITS}const bad=misfits().map(x=>'${language} welcome ${i + 1}: '+x);const b=q('.story .btn.main').getBoundingClientRect();if(b.bottom>innerHeight&&${width >= 375 || i === 3})bad.push('${language} welcome ${i + 1}: the button is at '+b.bottom+' of '+innerHeight);if(${i}<3)q('.story .btn.main').click();else q('.story .btn.main').click();await w(300);return bad`));
+      }
     }
     story.push(...await page.run(`${MISFITS}const bad=[];for(const l of ['strong','short','none']){q('[name=level][value='+l+']').click();await w(80);bad.push(...misfits().map(x=>'lock '+l+': '+x))}q('[data-form=first-passcode]').requestSubmit();await until(()=>q('[data-form=setup]'));
       for(const b of [...document.querySelectorAll('[data-act=preset]')]){q('[data-act=preset][data-id='+b.dataset.id+']').click();await w(80);bad.push(...misfits().map(x=>'setup '+b.dataset.id+': '+x))}return bad`));
-    ok(`${width} wide: the welcome, lock and setup fit${width >= 375 ? ', and each welcome button shows without scrolling' : ''}`, story.length ? story : true);
+    ok(`${width} wide: the welcome in both languages, the lock and the setup fit${width >= 375 ? ', and each welcome button shows without scrolling' : ', and the last welcome button shows without scrolling'}`, story.length ? story : true);
     ok(`${width} wide: no page errors`, page.errors.length ? page.errors : true);
   } finally { await page.close(); }
 }
@@ -261,7 +263,7 @@ async function homeScreenLink(port, server) {
       ok(`${language}: also when the page is opened again`, await run(`${lockChoice}${shown}`));
       const r = await run(`fill('#main',{passcode:'made up words'});const was=${everything};q('${LINK}').click();await w(300);const text=q('#sheet').innerText,lines=[...document.querySelectorAll('#sheet li')].map(e=>e.innerText);const open=q('#sheet').open;q('#sheet [data-act=close]').click();await w(150);
         return {open,title:text.startsWith(${JSON.stringify(topic.title)}),lines,closed:!q('#sheet').open,typed:q('#main [name=passcode]').value,same:was===${everything}}`);
-      ok(`${language}: it opens the topic's six steps and five notes, word for word`, r.open && r.title && JSON.stringify(r.lines) === JSON.stringify([...topic.steps, ...topic.notes]) || r.lines);
+      ok(`${language}: it opens the topic's six steps and six notes, word for word`, r.open && r.title && JSON.stringify(r.lines) === JSON.stringify([...topic.steps, ...topic.notes]) || r.lines);
       ok(`${language}: closing it goes back, keeps what was typed and saved nothing`, r.closed && r.typed === 'made up words' && r.same || r);
       await run(`q('${LINK}').focus()`); await press('Enter', 13);
       const byKey = await run("return q('#sheet').open&&q('#sheet').contains(document.activeElement)");
@@ -290,7 +292,7 @@ async function homeScreenLink(port, server) {
     await pretend(false); await run('await wipe()'); await load();
     await run("await navigator.serviceWorker.ready;await until(async()=>(await caches.keys()).length===1);await w(500)");
     await server.stop(); await load();
-    ok('offline: the link and its steps open', await run(`${lockChoice}q('${LINK}').click();await w(300);return document.querySelectorAll('#sheet li').length===11`));
+    ok('offline: the link and its steps open', await run(`${lockChoice}q('${LINK}').click();await w(300);return document.querySelectorAll('#sheet li').length===12`));
     const real = errors.filter((e) => !/sw\.js|Offline mode|ServiceWorker/i.test(e));
     ok('no page errors', real.length ? real : true);
   } finally { await page.close(); }
@@ -307,7 +309,7 @@ const JOBS = {
   'home-screen': homeScreenLink,
 };
 for (const part of PARTS.filter((p) => !only || p === only)) {
-  const port = 8300 + PARTS.indexOf(part);
+  const port = 8400 + PARTS.indexOf(part);
   const server = await serve(root, port);
   try { await JOBS[part](port, server); } catch (error) { ok(`${part} finished`, String(error.stack).slice(0, 700)); } finally { await server.stop(); }
 }

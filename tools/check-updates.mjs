@@ -76,7 +76,7 @@ async function check({ version, state, backup, passcode }, old, port) {
       const tap=async(s)=>{q(s).click();await w(120)};q('#tabs [data-to=settings]').click();await w(120);await tap('[data-to=help]');const all=()=>document.querySelectorAll('#help-results .row').length;const n=all();
       const box=q('[data-help]');box.value='rent';box.dispatchEvent(new Event('input',{bubbles:true}));const few=all();await tap('[data-to="help/bill"]');const page=q('ol.steps').children.length;
       await tap('[data-to=help]');const kept=q('[data-help]').value==='rent'&&all()===few;await tap('[data-to=settings].link');await tap('[data-to=help]');
-      return n===32&&few>0&&few<9&&page===6&&kept&&all()===32&&await db()===was`));
+      return n===33&&few>0&&few<9&&page===6&&kept&&all()===33&&await db()===was`));
 
     // The same data opened in Spanish and back, with nothing in it changed.
     const speak = async (to) => { await run(`await put('language','${to}')`); await load(); await run(unlock); };

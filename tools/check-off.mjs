@@ -2,8 +2,8 @@
 // It makes the same taps in 1.15.0 and in this folder, in a real browser, and compares every screen, question, tap count and the saved data.
 // The same for 1.18.0, also comparing the HTML: with its saved data, on every page with every optional feature on, and on every page with all of them off.
 // A third run with the switch on shows how many taps the warning adds.
-// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, and since 1.22.0 with 1.21.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
-// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, and the same four for 1.20.0 and 1.21.0)
+// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, since 1.22.0 with 1.21.0, and since 1.23.0 with 1.22.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
+// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, and the same four for 1.20.0, 1.21.0 and 1.22.0)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { openBrowser, serve } from './browser.mjs';
 import { releases } from './releases.mjs';
 import { END, FORMS, LOCKED, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
 
-const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup'];
+const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup', '1.22.0', '1.22.0-forms', '1.22.0-settings', '1.22.0-setup'];
 const only = process.argv[2];
 if (only && !PARTS.includes(only)) throw new Error(`Choose one of ${PARTS.join(', ')}`);
 const wanted = (part) => !only || only === part;
@@ -122,7 +122,10 @@ for (const [what, a, b] of [['saved data', pairs[0], pairs[1]], ['every page, ev
 }
 }
 
-// ---------- Every word the same as in 1.19.0, 1.20.0 and 1.21.0 ----------
+// ---------- Every word the same as in 1.19.0, 1.20.0, 1.21.0 and 1.22.0 ----------
+
+/** The last welcome screen was changed on purpose in 1.23.0. Exactly that text is put back before comparing, so any other difference still fails. */
+const oldWelcome = (text) => text.replaceAll(TEXT.en.welcome.screens[3][1], 'No accounts, no sign-up, no one watching. Your numbers are stored on this phone. Save a backup now and then, because nobody else can recover them for you.');
 
 for (const part of PARTS.slice(2).filter(wanted)) {
   const [version, piece = ''] = part.split('-');
@@ -140,10 +143,10 @@ for (const part of PARTS.slice(2).filter(wanted)) {
   }[piece];
   const folder = unpack(then);
   for (const [i, [what, start, steps]] of runs.entries()) {
-    const [a, b] = await Promise.all([run(folder, start, port + 5, steps), run(root, start, port + 6, steps, version !== '1.21.0')]); // 1.21.0 has the ways to choose a language too, so nothing is taken out
+    const [a, b] = await Promise.all([run(folder, start, port + 5, steps), run(root, start, port + 6, steps, !['1.21.0', '1.22.0'].includes(version))]); // these have the ways to choose a language too, so nothing is taken out
     ok(`${version}, ${what}: every step could be taken`, !b.missed?.length);
     if (b.missed?.length) console.log(b.missed);
-    const same = (x) => sameIds(JSON.stringify(x ?? null)).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
+    const same = (x) => sameIds(oldWelcome(JSON.stringify(x ?? null))).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
     const first = a.log.findIndex((x, n) => same(x) !== same(b.log[n]));
     ok(`${version}, ${what}: all ${a.log.length} screens, questions and messages are the same`, first < 0 && a.log.length === b.log.length);
     if (first >= 0) console.log(a.log[first][0], gap(same(a.log[first]), same(b.log[first])));

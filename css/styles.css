@@ -275,6 +275,7 @@ input.amount-box { flex: none; width: 116px !important; font-size: 19px; font-we
 /* Spanish is longer, so on small phones amounts with words may take two lines, and the list of extras is a little tighter. */
 html:lang(es) .num { white-space: normal; }
 @media (max-width: 350px) {
+  .story[data-story="3"] svg { height: 126px; } /* the last screen has the longest text, and its button should show without scrolling */
   html:lang(es) select { padding-left: 8px; padding-right: 26px; background-position: right 8px center; letter-spacing: -.03em; }
   html:lang(es) .btn { padding-left: 6px; padding-right: 6px; }
 }

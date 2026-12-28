@@ -33,12 +33,12 @@ test('help: every feature has one topic, and no topic is about a feature that do
   for (const x of topics.filter((y) => y.feature)) assert.equal(x.title, G.FEATURES[x.feature][0]);
 });
 
-test('help: 32 topics, each complete and short', () => {
-  assert.equal(topics.length, 32);
-  assert.equal(new Set(topics.map((x) => x.id)).size, 32);
+test('help: 33 topics, each complete and short', () => {
+  assert.equal(topics.length, 33);
+  assert.equal(new Set(topics.map((x) => x.id)).size, 33);
   for (const x of topics) {
     assert.ok(x.title && x.words, x.id);
-    if (x.id === 'whats-new') continue;
+    if (['whats-new', 'legal'].includes(x.id)) continue;
     assert.ok(x.steps.length >= 2 && x.steps.length <= 6, x.id);
     for (const line of linesOf(x)) {
       assert.ok(line.length <= 200, `${x.id}: ${line}`);
@@ -58,7 +58,7 @@ test('help: every button, field and page it names is really in the app', () => {
 
 test('help: the list, the search and a topic page', () => {
   const all = String(help(undefined, ''));
-  assert.equal(all.match(/data-to="(help|settings)\/[a-z-]+"/g).length, 32);
+  assert.equal(all.match(/data-to="(help|settings)\/[a-z-]+"/g).length, 33);
   for (const [group] of groups) assert.ok(all.includes(`<h2>${group}</h2>`), group);
   assert.match(all, /data-to="settings\/whats-new"/);
   const ids = (search) => findTopics(search).map((x) => x.id);
@@ -77,6 +77,23 @@ test('help: the list, the search and a topic page', () => {
   assert.equal(String(help('nothing', '')), all);
   assert.match(String(help('money', '')), /data-to="help\/in-out"/); // the link between the two
   for (const x of lists) for (const id of x.see ?? []) assert.ok(topics.some((y) => y.id === id), id);
+});
+
+test('help: Legal and privacy is the last topic, says every point in both languages, and has nothing to accept', () => {
+  const [en, es] = [groups, ES.help.groups].map((list) => list.at(-1)[1][0]);
+  assert.deepEqual([en.id, es.id, topics.at(-1).id], ['legal', 'legal', 'legal']);
+  assert.deepEqual(en.sections.map(([, lines]) => lines.length), es.sections.map(([, lines]) => lines.length));
+  for (const x of [en, es]) for (const line of x.sections.flatMap(([, lines]) => lines)) { assert.ok(line.length <= 200, line); assert.match(line, /^[A-Z].*\.$/); assert.doesNotMatch(line, /\*\*/); }
+  for (const fact of [/“as is”, with no warranty/, /not responsible/, /financial, legal or tax advice/, /No accounts, ads or trackers/, /GitHub records each visitor’s IP address/, /browser may erase/, /no permission to copy/]) assert.match(en.sections.flat(2).join(' '), fact);
+  for (const fact of [/“tal cual”, sin garantías/, /no responde por pérdidas/, /asesoría financiera, legal ni de impuestos/, /Sin cuentas, anuncios ni rastreadores/, /GitHub registra la dirección IP/, /navegador puede borrarlo/, /no da permiso para copiarla/]) assert.match(es.sections.flat(2).join(' '), fact);
+  const page = String(help('legal', ''));
+  for (const text of [en.title, ...en.sections.flat(2)]) assert.ok(page.includes(text), text);
+  assert.deepEqual([...page.matchAll(/data-act="([^"]+)" data-to="([^"]+)"/g)].map((m) => m.slice(1)), [['go', 'help']]); // only the way back
+  assert.doesNotMatch(page, /<input|<form|<ol/);
+  for (const word of ['privacy', 'warranty', 'as is', 'license', 'github', 'tax advice']) assert.ok(findTopics(word).some((x) => x.id === 'legal'), word);
+  const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
+  assert.match(license, /^Copyright, the author of this app\. All rights reserved\./);
+  assert.match(license, /"as is", without warranty/);
 });
 
 test('help: the monthly bill topic says what happens on the day', () => {
@@ -101,7 +118,7 @@ test('help: the monthly bill topic says what happens on the day', () => {
 
 test('help: the Home Screen steps name the iPhone’s buttons as Apple’s guides do, in both languages', () => {
   const [en, es] = [groups, ES.help.groups].map((list) => list[0][1][2]);
-  assert.deepEqual([en.id, es.id, en.steps.length, es.steps.length, en.notes.length, es.notes.length], ['home-screen', 'home-screen', 6, 6, 5, 5]);
+  assert.deepEqual([en.id, es.id, en.steps.length, es.steps.length, en.notes.length, es.notes.length], ['home-screen', 'home-screen', 6, 6, 6, 6]);
   const quoted = (list) => list.flatMap((line) => [...line.matchAll(/“([^”]+)”/g)].map((m) => m[1]));
   assert.deepEqual(quoted(en.steps), ['Share', 'Add to Home Screen', 'Edit Actions', 'Open as Web App', 'Add']);
   assert.deepEqual(quoted(es.steps), ['Compartir', 'Agregar a Inicio', 'Editar acciones', 'Abrir como app web', 'Agregar']);

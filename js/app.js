@@ -31,7 +31,7 @@ import { language, t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults, homeScreen } from './help.js';
 
-const VERSION = '1.22.0';
+const VERSION = '1.23.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');

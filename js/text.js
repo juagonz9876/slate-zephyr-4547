@@ -35,7 +35,7 @@ export const TEXT = {
         ['Your money, in envelopes', 'Give every dollar a job: put it in an envelope, like Savings, Food or Spending Power. You see what’s left in each, so money doesn’t slip away. Change them any time.'],
         ['Get paid, then spend', 'On payday, add money to your envelopes. When you buy something, record it and pick its envelope. Left to spend on Home shows what you can still spend, from the envelopes you choose.'],
         ['Extras, when you want them', 'These are off until you turn them on in Settings, under Features.'],
-        ['Yours alone', 'No accounts, no sign-up, no one watching. Your numbers are stored on this phone. Save a backup now and then, because nobody else can recover them for you.'],
+        ['Yours alone', 'No accounts, no sign-up, no trackers. Your numbers are stored on this phone. Save a backup now and then, because nobody else can recover them for you. The app is free and comes “as is”. See Legal in Help.'],
       ],
       extrasOn: 2, // the screen with the list, counted from 0
       extras: [
@@ -1453,6 +1453,7 @@ export const TEXT = {
             notes: ['Do this before you set up your budget. The icon and Safari may each keep their own data.',
               'Use Safari for these steps. Other browsers may not offer this, or may show it differently.',
               'The icon appears only on the device where you add it.',
+              'In a browser, saved data may be erased if you don’t open the app for a while. The icon is safer.',
               'Names and wording may vary a little by iOS version.',
               'The button names follow your iPhone’s language, not the app’s.'] },
         ]],
@@ -1604,6 +1605,21 @@ export const TEXT = {
         ['What’s new', [
           { id: 'whats-new', title: 'What each version changed', words: 'update version news' },
         ]],
+        ['Legal', [
+          { id: 'legal', title: 'Legal and privacy', words: 'terms warranty license copyright responsibility disclaimer github',
+            sections: [
+              ['Free, and as is', ['The app is free and comes “as is”, with no warranty of any kind. It may have mistakes or stop working, so check important amounts yourself.',
+                'As far as the law allows, the person who made it is not responsible for losses from using it, such as lost data or wrong amounts.']],
+              ['Not advice', ['The app keeps records and does math with what you type. It doesn’t give financial, legal or tax advice.',
+                'Left to spend, Can I afford this?, interest and payoff plans are only calculations. For a big decision, ask a professional.']],
+              ['Your privacy', ['No accounts, ads or trackers. What you type is stored on your device, and the person who made the app can’t see it.',
+                'The app’s files come from GitHub, the company that hosts it. GitHub records each visitor’s IP address for security. Your budget is never sent there.',
+                'The app puts your data in a file or message only when you save or share one. Backups are encrypted. Statements are not.']],
+              ['Backups', ['Your budget can be lost if you lose the device, delete the app or clear its data. If you use a browser instead of the app’s icon, the browser may erase it after a while.',
+                'Save backups often and keep them somewhere else. Nobody can recover your data, passcode or backup password for you.']],
+              ['The app’s code', ['You may use the app for free. Anyone can see its code, but that gives no permission to copy, change or share it beyond what GitHub’s terms or the law allow.']],
+            ] },
+        ]],
       ],
     },
 
@@ -1613,6 +1629,7 @@ export const TEXT = {
       open: (version) => `Version ${version} · What’s new`,
       version: (version) => `Version ${version}`,
       versions: [
+        ['1.23.0', ['Read about privacy, backups and responsibility in Help, under Legal.']],
         ['1.22.0', ['Clearer steps for putting the app on your Home Screen, in Help.']],
         ['1.21.0', ['Use the app in Spanish. Choose it in Settings, under Language / Idioma.']],
         ['1.20.0', ['Behind-the-scenes work on the app’s texts. Nothing you see has changed.']],

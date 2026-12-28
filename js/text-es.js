@@ -31,7 +31,7 @@ export const ES = {
       ['Tu dinero, en sobres', 'Dale una tarea a cada dólar: ponlo en un sobre, como Ahorros, Comida o Para gastar. Ves cuánto queda en cada uno y el dinero no se te escapa. Cámbialos cuando quieras.'],
       ['Te pagan, y luego gastas', 'El día de pago, agrega dinero a tus sobres. Cuando compres algo, anótalo y elige su sobre. Disponible para gastar, en Inicio, suma lo que queda en los sobres que tú elijas.'],
       ['Extras, cuando los quieras', 'Están apagados hasta que los actives en Ajustes, en Funciones.'],
-      ['Solo tuya', 'Sin cuentas, sin registro y sin nadie mirando. Tus números se guardan en este teléfono. Guarda un respaldo de vez en cuando, porque nadie más puede recuperarlos por ti.'],
+      ['Solo tuya', 'Sin cuentas, sin registro y sin rastreadores. Tus números se guardan en este teléfono. Guarda un respaldo de vez en cuando, porque nadie más puede recuperarlos por ti. La app es gratis y se ofrece “tal cual”. Mira Legal en Ayuda.'],
     ],
     extrasOn: 2,
     extras: [
@@ -1391,6 +1391,7 @@ export const ES = {
           notes: ['Haz esto antes de preparar tu presupuesto. El ícono y Safari pueden guardar cada uno sus propios datos.',
             'Usa Safari para estos pasos. Otros navegadores pueden no tener esta opción o mostrarla de otra forma.',
             'El ícono aparece solo en el teléfono donde lo agregas.',
+            'En un navegador, los datos guardados pueden borrarse si no abres la app por un tiempo. El ícono es más seguro.',
             'Los nombres y las palabras pueden variar un poco según la versión de iOS.',
             'Si tu iPhone está en inglés, busca “Share”, “Add to Home Screen”, “Edit Actions”, “Open as Web App” y “Add”.'] },
       ]],
@@ -1542,6 +1543,21 @@ export const ES = {
       ['Novedades', [
         { id: 'whats-new', title: 'Qué cambió en cada versión', words: 'actualizacion version noticias nuevo' },
       ]],
+      ['Legal', [
+        { id: 'legal', title: 'Información legal y privacidad', words: 'terminos garantia licencia derechos responsabilidad github',
+          sections: [
+            ['Gratis y tal cual', ['La app es gratis y se ofrece “tal cual”, sin garantías de ningún tipo. Puede tener errores o dejar de funcionar, así que revisa tú las cantidades importantes.',
+              'Hasta donde la ley lo permita, quien hizo la app no responde por pérdidas causadas por usarla, como datos perdidos o cantidades equivocadas.']],
+            ['No es asesoría', ['La app guarda anotaciones y hace cálculos con lo que escribes. No da asesoría financiera, legal ni de impuestos.',
+              'Disponible para gastar, ¿Me alcanza?, los intereses y los planes de pago son solo cálculos. Para una decisión importante, consulta a un profesional.']],
+            ['Tu privacidad', ['Sin cuentas, anuncios ni rastreadores. Lo que escribes se guarda en tu teléfono, y quien hizo la app no puede verlo.',
+              'Los archivos de la app vienen de GitHub, la empresa que la aloja. GitHub registra la dirección IP de cada visitante por seguridad. Tu presupuesto nunca se envía ahí.',
+              'La app pone tus datos en un archivo o mensaje solo cuando tú lo guardas o compartes. Los respaldos están cifrados. Los estados de cuenta no.']],
+            ['Respaldos', ['Puedes perder tu presupuesto si pierdes el teléfono, borras la app o borras sus datos. Si usas un navegador y no el ícono de la app, el navegador puede borrarlo después de un tiempo.',
+              'Guarda respaldos seguido y tenlos en otro lugar. Nadie puede recuperar por ti tus datos, tu código ni la contraseña de un respaldo.']],
+            ['La programación de la app', ['Puedes usar la app gratis. Cualquiera puede ver su programación, pero eso no da permiso para copiarla, cambiarla ni compartirla más allá de lo que permitan las reglas de GitHub o la ley.']],
+          ] },
+      ]],
     ],
   },
 
@@ -1550,6 +1566,7 @@ export const ES = {
     open: (version) => `Versión ${version} · Novedades`,
     version: (version) => `Versión ${version}`,
     versions: [
+      ['1.23.0', ['Lee sobre privacidad, respaldos y responsabilidad en Ayuda, en Legal.']],
       ['1.22.0', ['Pasos más claros para poner la app en tu pantalla de inicio, en Ayuda.']],
       ['1.21.0', ['Usa la app en español. Elígelo en Ajustes, en Language / Idioma.']],
       ['1.20.0', ['Trabajo interno en los textos de la app. Nada de lo que ves cambió.']],
