@@ -71,7 +71,7 @@ export const TEXT = {
 
     // Settings: a short menu, and the names of its pages
     settings: {
-      back: '‹ Settings',
+      back: 'Settings',
       envelopes: ['Envelopes and buttons', 'Envelopes, quick-add buttons, spending categories'],
       features: ['Features', 'Turn extras on or off, and set them up'],
       look: 'Look',
@@ -81,7 +81,7 @@ export const TEXT = {
     },
 
     // Owed to me
-    home: '‹ Home',
+    home: 'Home',
     totalOwed: 'In total',
     notSpendable: 'This is not in Left to spend, because it may not come back.',
     emptyOwed: 'Nobody owes you yet. Lend money from an envelope, or record what someone already owes you.',
@@ -89,11 +89,12 @@ export const TEXT = {
     lendMore: 'Lend more',
     settled: 'Nothing owed',
     seeAll: 'See all charges and payments',
+    labelFor: (button, name) => `${button}, ${name}`, // read by VoiceOver when a button or a box is on the screen more than once
     more: (count) => (count === 1 ? '1 more charge' : `${count} more charges`),
     onlyGifts: 'Gifts only',
 
     // One person's page
-    back: '‹ Owed to me',
+    back: 'Owed to me',
     owes: 'Owes you',
     totals: (lent, paid, written) => `Charged ${lent}. Paid back ${paid}.${written ? ` Written off ${written}.` : ''}`,
     recordPayment: 'Record a payment',
@@ -121,7 +122,6 @@ export const TEXT = {
     statementFeature: ['Statements', 'Make a record of what someone owes you, to share or save as a PDF. This also turns on Owed to me.'],
     statement: {
       open: 'Make a statement',
-      back: (name) => `‹ ${name}`,
       title: 'Statement',
       choose: 'What to show',
       show: { charges: 'Charges', interest: 'Interest', payments: 'Payments', writeoffs: 'Write-offs', terms: 'Agreed terms', envelope: 'The envelope each charge came from' },
@@ -333,7 +333,7 @@ export const TEXT = {
     debts: {
       feature: ['I owe', 'Keep track of what you owe other people or companies, and what you have paid.'],
       title: 'I owe',
-      back: '‹ I owe',
+      back: 'I owe',
       nothing: 'Nothing owed',
       add: 'Add a debt',
       empty: 'No debts yet. Add one to see how much is left.',
@@ -372,7 +372,11 @@ export const TEXT = {
       noSchedule: 'No schedule',
       exactDates: 'On exact dates',
       addDate: 'Add another date',
-      removeDate: 'Remove this date',
+      numbered: {
+        dueDate: (number) => `Date ${number}`,
+        dueAmount: (number) => `Amount ${number}`,
+        remove: (number) => `Remove this date, ${number}`,
+      },
       cash: 'Did you borrow cash?',
       noCash: 'No, don’t change an envelope',
       cashAmount: 'How much cash went in?',
@@ -420,7 +424,7 @@ export const TEXT = {
     plans: {
       feature: ['Payoff plans', 'Work out and track payments for one purchase, such as a 6 or 12 month plan.'],
       title: 'Payoff plans',
-      back: '‹ Payoff plans',
+      back: 'Payoff plans',
       nothing: 'Nothing left',
       add: 'Add a plan',
       empty: 'No plans yet. Add one to work out the payments.',
@@ -598,7 +602,7 @@ export const TEXT = {
 
       // The checklist
       list: 'Payday checklist',
-      backToPayday: '‹ Payday',
+      backToPayday: 'Payday',
       paycheckOf: (date) => `Paycheck: ${date}`,
       withdraw: 'Take out of the bank',
       tickHelp: 'Tick each envelope once its cash is in it. Tap an amount if you put in more or less.',
@@ -611,6 +615,7 @@ export const TEXT = {
       leaveRest: 'Leave the rest in the bank',
       openAgain: 'Open the checklist again',
       openList: 'Checklist',
+      openLabel: (date, amount) => `Checklist for ${date}, ${amount}`,
       notDone: 'Payday isn’t finished yet.',
       goFinish: (amount) => `Open the checklist: ${amount} to take out`,
       tickLabel: (envelope, amount) => `${envelope}, ${amount}`,
@@ -671,7 +676,7 @@ export const TEXT = {
       saved: { in: (amount, name) => `${amount} added to ${name}`, out: (amount, name) => `${amount} taken from ${name}` },
 
       several: 'Several at once',
-      back: '‹ Add or take out money',
+      back: 'Add or take out money',
       about: {
         in: 'Every box adds money. Leave a box empty to skip that envelope. To take money out, pick it above.',
         out: 'Every box takes money out. Leave a box empty to skip that envelope. To add money, pick it above.',
@@ -860,6 +865,7 @@ export const TEXT = {
       undoTitle: 'Undo this paycheck?',
       undoAbout: 'Its money comes back out of every envelope. The entries stay in history, marked deleted.',
       undoYes: 'Undo paycheck',
+      undoLabel: (date, amount) => `Undo paycheck of ${date}, ${amount}`,
       undoDone: 'Paycheck undone',
     },
 
@@ -888,6 +894,7 @@ export const TEXT = {
       down: (name) => `Move ${name} down`,
       archived: 'Archived envelopes',
       bringBack: 'Bring back',
+      bringBackLabel: (name) => `Bring back ${name}`,
       quick: 'Quick-add buttons',
       quickArchived: (envelope) => `${envelope} is archived. Tap to choose another.`,
       quickFrom: (amount, envelope) => `${amount} from ${envelope}`,
@@ -1030,7 +1037,8 @@ export const TEXT = {
       ok: 'OK',
       name: 'Name',
       color: 'Color',
-      colorName: (color) => `Color ${color}`,
+      colorNames: { '#5b9dff': 'Blue', '#35c08a': 'Green', '#f2a03d': 'Orange', '#b48cff': 'Purple', '#ff7a6b': 'Coral', '#3fc4d6': 'Turquoise', '#f06fae': 'Pink', '#c3cf4a': 'Lime', '#a8b0bd': 'Gray', '#e0b15c': 'Gold' },
+      otherColor: 'Another color',
       category: 'Category',
       from: 'From',
       to: 'To',
@@ -1424,7 +1432,7 @@ export const TEXT = {
       turnOn: 'Turn it on',
       turnOnHow: (name) => `In **Settings**, open **Features** and tick **${name}**.`,
       goodToKnow: 'Good to know',
-      back: '‹ Help',
+      back: 'Help',
       groups: [
         ['Getting started', [
           { id: 'setup', title: 'Set up your envelopes', words: 'begin new install first', about: 'The app asks this the first time you open it.',
@@ -1629,6 +1637,7 @@ export const TEXT = {
       open: (version) => `Version ${version} · What’s new`,
       version: (version) => `Version ${version}`,
       versions: [
+        ['1.24.0', ['Easier to see, tap and use with VoiceOver or a keyboard.']],
         ['1.23.0', ['Read about privacy, backups and responsibility in Help, under Legal.']],
         ['1.22.0', ['Clearer steps for putting the app on your Home Screen, in Help.']],
         ['1.21.0', ['Use the app in Spanish. Choose it in Settings, under Language / Idioma.']],

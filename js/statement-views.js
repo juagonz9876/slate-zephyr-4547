@@ -1,7 +1,7 @@
 // The statement screen, its preview and the form for agreed terms. Every word comes from text.js.
 
 import { fullDate } from './dates.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { buildStatement, choicesFor, listEntries } from './statement.js';
 import { getPerson } from './tabs.js';
 import { t } from './text.js';
@@ -30,7 +30,7 @@ function termsRow(id, terms) {
 
 export function statement(state, id, showing, today) {
   const person = getPerson(state, id);
-  const back = h`<button class="link" data-act="go" data-to="person/${id}">${words.back(person.name)}</button><h1>${words.title}</h1>`;
+  const back = h`${backLink(`person/${id}`, person.name)}<h1>${words.title}</h1>`;
   if (!listEntries(state, id, 'charge').length) return h`${back}<div class="card muted">${words.nothing}</div>`;
   return h`${back}
     <h2>${words.choose}</h2>

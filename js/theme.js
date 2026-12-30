@@ -54,7 +54,8 @@ export const contrast = (a, b) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 const READABLE = 4.5;
-const readsOn = (color, surfaces) => surfaces.every((s) => contrast(color, s) >= READABLE);
+const SEEN = 3; // for the edge of a box, which only has to be noticed
+const readsOn = (color, surfaces, least = READABLE) => surfaces.every((s) => contrast(color, s) >= least);
 
 /** Everything the stylesheet needs. `deviceIsLight` only matters for "Match device". */
 export function lookColors(look, deviceIsLight = false) {
@@ -75,12 +76,17 @@ export function lookColors(look, deviceIsLight = false) {
   let link = paper;
   for (let i = 1; i <= 20 && !readsOn(link, under); i++) link = mix(paper, base.text, i / 20);
 
+  // The edge of boxes and menus: the line color, nudged the same way until it stands out from everything around and inside a box.
+  const around = [theme.bg, card, raised, ...(backed ? [] : page)];
+  let edge = line;
+  for (let i = 1; i <= 50 && !readsOn(edge, around, SEEN); i++) edge = mix(line, base.text, i / 50);
+
   return {
     mode, backed,
     top: page[0],
     vars: {
       '--page': page.length === 1 || page[0] === page[1] ? page[0] : `linear-gradient(170deg, ${page.join(', ')})`,
-      '--field': theme.bg, '--card': card, '--raised': raised, '--line': line,
+      '--field': theme.bg, '--card': card, '--raised': raised, '--line': line, '--edge': edge,
       '--text': base.text, '--muted': base.muted, '--good': base.good, '--bad': base.bad,
       '--notice': base.notice, '--alert': base.alert, '--track': base.track,
       '--paper': paper, '--ink': ink, '--link': link, '--dim': String(look.dim / 100),

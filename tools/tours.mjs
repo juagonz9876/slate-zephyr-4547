@@ -10,7 +10,7 @@ export const TOOLS = `const log=[],html=[],taps={};let step='';
   const tap=async(s)=>{const el=typeof s==='function'?s():q(s);if(!el)throw new Error(step+': nothing to tap at '+s);taps[step]=(taps[step]??0)+1;const n=said;el.click();await settle();
     if(s===yes||/act=(undo|quick|bring-back)\\]/.test(s))await until(()=>said>n||asks()||s===yes&&q('#sheet').open);see()};
   const yes='#sheet form button.main,#sheet form button.danger',asks=()=>q('#sheet').open&&q('#sheet .pair [data-act=close]');
-  let said=0,message='';new MutationObserver(list=>{if(list.some(m=>m.addedNodes.length)){said++;message=q('#toast').textContent}}).observe(q('#toast'),{childList:true}); // a change is saved once its message shows. The text is kept as it arrived, because Undo leaves it after 8 seconds
+  let said=0,message='';new MutationObserver(list=>{if(list.some(m=>m.addedNodes.length)){said++;message=q('#toast').textContent}}).observe(q('#toast'),{childList:true}); // a change is saved once its message shows. The text is kept as it arrived, because Undo leaves it after a while
   const save=async()=>{await tap(yes);while(asks())await tap(yes);if(q('#sheet').open)throw new Error(step+': '+q('#sheet').innerText)};
   const start=async(name)=>{step=name;await go('home')};
   const newest=()=>[...document.querySelectorAll('#main [data-act=entry]')].find(e=>/Coffee/.test(e.innerText)),note='Made up';

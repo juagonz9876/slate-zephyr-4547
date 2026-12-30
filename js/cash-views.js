@@ -2,16 +2,15 @@
 // Other screens call these only while the matching switch is on, or get nothing back while it is off.
 
 import { PLACES, cashOn, checklistOf, checklists, getMove, keptIn, movesOf, placesOf, totalMoney, unfinished } from './cash.js';
-import { showDate } from './dates.js';
+import { fullDate, showDate } from './dates.js';
 import { activeEnvelopes, getEnvelope } from './engine.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import { t } from './text.js';
 import { amountField, dateField, finish, option } from './views.js';
 
 const c = t.cash;
 const field = (label, inside, help = '') => h`<label class="field"><span>${label}</span>${inside}${help ? h`<small>${help}</small>` : ''}</label>`;
-const back = (to, label) => h`<button class="link" data-act="go" data-to="${to}">${label}</button>`;
 
 // ---------- On other screens ----------
 
@@ -111,8 +110,8 @@ export function cashEntrySheet(state, id, today) {
 export const checklistNotices = (state) => unfinished(state).map((list) => h`<div class="notice"><strong>${c.notDone}</strong>
   <br><button class="link" data-act="go" data-to="checklist/${list.paycheckId}">${c.goFinish(formatMoney(list.dueCents))}</button></div>`);
 
-export const checklistLink = (state, paycheckId) => (checklists(state).some((x) => x.paycheckId === paycheckId)
-  ? h`<button class="link" data-act="go" data-to="checklist/${paycheckId}">${c.openList}</button>` : '');
+export const checklistLink = (state, { groupId, date, totalCents }) => (checklists(state).some((x) => x.paycheckId === groupId)
+  ? h`<button class="link" data-act="go" data-to="checklist/${groupId}" aria-label="${c.openLabel(fullDate(date), formatMoney(totalCents))}">${c.openList}</button>` : '');
 
 export function checklistPage(state, paycheckId, today) {
   const list = checklistOf(state, paycheckId);
@@ -126,7 +125,7 @@ export function checklistPage(state, paycheckId, today) {
       <button class="link num" ${tick ? h`data-act="cash-entry" data-id="${tick.id}"` : h`data-act="tick-amount" data-id="${e.id}" data-list="${paycheckId}"`} aria-label="${c.changeAmount(e.name, shown)}">${shown}</button></li>`;
   };
   const [filled, stays] = [list.rows.filter((r) => r.cash), list.rows.filter((r) => !r.cash)];
-  return h`${back('payday', c.backToPayday)}
+  return h`${backLink('payday', c.backToPayday)}
     <section class="hero"><h1>${c.list}</h1><p class="muted">${c.paycheckOf(showDate(list.date, today))}. ${c.withdraw}:</p>
       <span class="big num">${formatMoney(list.dueCents)}</span>
       ${list.done ? h`<p><strong>${list.closed ? c.closed : c.allDone}</strong></p>` : h`<p class="muted">${c.tickHelp}</p>`}</section>
@@ -144,7 +143,7 @@ export const tickAmountSheet = (cents) => h`${amountField(cents)}<p class="muted
 export function totalPage(state, today) {
   const { handCents, bankCents, owedCents, allCents } = totalMoney(state, today);
   const line = (label, cents) => h`<li class="row"><span class="grow">${label}</span><strong class="num ${cents < 0 ? 'bad' : ''}">${formatMoney(cents)}</strong></li>`;
-  return h`${back('home', t.home)}
+  return h`${backLink('home', t.home)}
     <section class="hero"><h1>${c.totals}</h1><p class="muted">${owedCents === null ? c.total : c.totalWithOwed}</p>
       <span class="big num ${allCents < 0 ? 'bad' : ''}">${formatMoney(allCents)}</span></section>
     <ul class="rows">${line(c.inHand, handCents)}${line(c.inBank, bankCents)}${owedCents === null ? '' : line(c.owed, owedCents)}</ul>

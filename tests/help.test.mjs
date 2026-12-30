@@ -71,7 +71,7 @@ test('help: the list, the search and a topic page', () => {
   assert.doesNotMatch(String(help(undefined, '"><img src=x>')), /<img/);
   for (const x of topics.filter((y) => y.steps)) {
     const page = String(help(x.id, ''));
-    assert.ok(page.includes(`<h1>${x.title}</h1>`) && !page.includes('**') && page.includes('‹ Help'), x.id);
+    assert.ok(page.includes(`<h1>${x.title}</h1>`) && !page.includes('**') && page.includes('<span aria-hidden="true">‹ </span>Help'), x.id);
     assert.equal(page.includes('Turn it on'), !!x.feature, x.id);
   }
   assert.equal(String(help('nothing', '')), all);

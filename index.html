@@ -20,10 +20,11 @@
 </head>
 <body>
   <div id="backdrop" aria-hidden="true"></div>
+  <!-- Before the page in reading order, so Undo is close to its title. On screen it is at the bottom. -->
+  <div id="toast" role="status" aria-live="polite"></div>
   <main id="main" tabindex="-1"><p class="muted center">Opening your envelopes…</p></main>
   <nav id="tabs" aria-label="Main"></nav>
   <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
-  <div id="toast" role="status" aria-live="polite"></div>
   <noscript>This app needs JavaScript turned on.</noscript>
   <script type="module" src="js/start.js"></script>
 </body>

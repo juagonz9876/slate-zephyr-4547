@@ -1,7 +1,7 @@
 // The help guide: a list of topics with a search box, and one page for each topic. It only shows words from text.js and never reads the budget.
 
 import { FEATURES } from './gate.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { t } from './text.js';
 
 const words = t.help;
@@ -45,9 +45,9 @@ export const homeScreen = { title: icon.title, body: topicBody(icon) };
 /** The list of topics, or one topic. */
 export function help(id, search) {
   const x = topics.find((topic) => topic.id === id && (topic.steps || topic.sections));
-  if (!x) return h`<button class="link" data-act="go" data-to="settings">${t.settings.back}</button><h1>${words.title}</h1>
+  if (!x) return h`${backLink('settings', t.settings.back)}<h1>${words.title}</h1>
     <label class="field"><span>${words.search}</span><input type="search" data-help placeholder="${words.searchHint}" value="${search}" enterkeyhint="search" autocomplete="off"></label>
     <div id="help-results" aria-live="polite">${helpResults(search)}</div>`;
-  return h`<button class="link" data-act="go" data-to="help">${words.back}</button><h1>${x.title}</h1>
+  return h`${backLink('help', words.back)}<h1>${x.title}</h1>
     ${topicBody(x)}${x.see ? h`<ul class="rows" style="margin-top:16px">${x.see.map((other) => link(topics.find((y) => y.id === other)))}</ul>` : ''}`;
 }

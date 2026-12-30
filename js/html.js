@@ -12,6 +12,9 @@ function show(value) {
 export const h = (strings, ...values) =>
   new Safe(strings.reduce((out, s, i) => out + s + (i < values.length ? show(values[i]) : ''), ''));
 
+/** The link at the top of a page to the one before it. VoiceOver reads only its name, not the arrow. */
+export const backLink = (to, label) => h`<button class="link" data-act="go" data-to="${to}"><span aria-hidden="true">‹ </span>${label}</button>`;
+
 const FIRST = 0xFDD0; // from here on, 32 characters that Unicode keeps out of all text
 /** Fills in a text from text.js when a blank holds HTML, such as a bold amount: fill(t.x, h`<strong>…</strong>`). Its words are escaped as always. */
 export const fill = (text, ...values) => new Safe(show(text(...values.map((v, i) => (v instanceof Safe ? String.fromCharCode(FIRST + i) : v)))

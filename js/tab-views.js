@@ -3,7 +3,7 @@
 import { showDate } from './dates.js';
 import { placeField } from './cash-views.js';
 import { activeEnvelopes, getEnvelope, hasFeature } from './engine.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { rateNow } from './interest-views.js';
 import { formatMoney, toInput } from './money.js';
 import {
@@ -12,7 +12,6 @@ import {
 import { t } from './text.js';
 import { amountField, dateField, finish, noteField, option } from './views.js';
 
-const back = (to, label) => h`<button class="link" data-act="go" data-to="${to}">${label}</button>`;
 const envelopeName = (state, id) => (id ? getEnvelope(state, id).name : t.noEnvelope);
 const names = (state, ids) => [...new Set(ids)].map((id) => envelopeName(state, id)).join(t.and);
 
@@ -47,13 +46,14 @@ export function owedToMe(state, today) {
     const charges = all.filter((c) => c.charge.personId === person.id);
     return { person, charges: [...charges.filter((c) => c.open + c.interest), ...charges.filter((c) => !(c.open + c.interest))], ...owedOn(state, today, person.id) };
   });
+  const rest = (charges) => (charges.length > SHOWN ? t.more(charges.length - SHOWN) : charges.length ? t.seeAll : t.onlyGifts);
   const card = ({ person, charges, lent, all: owed }) => h`<h2 class="person"><button class="link" data-act="go" data-to="person/${person.id}">${person.name}</button><span class="num">${formatMoney(owed)}</span></h2>
     ${limitNotice(person, lent)}
     <ul class="rows">${charges.slice(0, SHOWN).map((c) => chargeRow(state, c, today))}
-      <li><button class="row" data-act="go" data-to="person/${person.id}"><span class="grow">${charges.length > SHOWN ? t.more(charges.length - SHOWN) : charges.length ? t.seeAll : t.onlyGifts}</span><span aria-hidden="true">›</span></button></li></ul>`;
+      <li><button class="row" data-act="go" data-to="person/${person.id}" aria-label="${t.labelFor(rest(charges), person.name)}"><span class="grow">${rest(charges)}</span><span aria-hidden="true">›</span></button></li></ul>`;
   const owing = cards.filter((c) => c.all).sort((a, b) => b.all - a.all);
   const settled = cards.filter((c) => !c.all);
-  return h`${back('home', t.home)}
+  return h`${backLink('home', t.home)}
     <section class="hero"><h1>${t.owedToMe}</h1><p class="muted">${t.totalOwed}</p>
       <span class="big num">${formatMoney(total.all)}</span>${total.interest ? h`<p class="muted">${t.interest.alsoOwed(formatMoney(total.interest))}</p>` : ''}<p class="muted">${t.notSpendable}</p>
       <button class="btn main" style="margin-top:14px" data-act="lend">${t.lendOrGive}</button></section>
@@ -89,7 +89,7 @@ export function personTab(state, id, today) {
   const covers = newest((x) => x.parts);
   const gifts = newest((x) => x.kind === 'gift');
   const lent = charges.reduce((n, c) => n + c.charge.amountCents, 0);
-  return h`${back('owed-to-me', t.back)}
+  return h`${backLink('owed-to-me', t.back)}
     <section class="hero"><h1>${person.name}</h1><p class="muted">${t.owes}</p>
       <span class="big num">${formatMoney(owed)}</span>
       ${interest ? h`<p><strong>${t.interest.split(formatMoney(lentNow), formatMoney(interest))}</strong></p>` : ''}

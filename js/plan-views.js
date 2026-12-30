@@ -3,7 +3,7 @@
 import { daysBetween, fullDate, showDate } from './dates.js';
 import { placeField } from './cash-views.js';
 import { BudgetError, getEnvelope } from './engine.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import { EVERY, LENGTHS, activePlans, attention, compare, deadlineOf, firstPayment, getPlan, planDates, planSums, suggestPlanPayment, totalOnPlans, workOut } from './plans.js';
 import { t } from './text.js';
@@ -12,7 +12,6 @@ import { amountField, dateField, finish, option } from './views.js';
 const p = t.plans;
 const SHOWN = 6; // payment dates shown before the rest folds away
 const field = (label, inside, help = '') => h`<label class="field"><span>${label}</span>${inside}${help ? h`<small>${help}</small>` : ''}</label>`;
-const back = (to, label) => h`<button class="link" data-act="go" data-to="${to}">${label}</button>`;
 const progress = (plan, { paid }) => p.progress(formatMoney(paid), formatMoney(plan.totalCents));
 
 /** Never looks full before it is. */
@@ -35,7 +34,7 @@ export function planNotices(state, today) {
   return activePlans(state).map((plan) => ({ plan, ...attention(plan, today) })).filter((x) => x.dueCents || x.overdueCents)
     .map(({ plan, dueCents, overdueCents, overdueCount }) => h`<div class="notice ${overdueCents ? 'alert' : ''}"><strong>${plan.name}</strong>
       ${overdueCents ? h`<br>${p.overdue(formatMoney(overdueCents), overdueCount)}` : ''}${dueCents ? h`<br>${p.dueToday(formatMoney(dueCents))}` : ''}
-      <br><button class="link" data-act="plan-pay" data-id="${plan.id}">${p.record}</button></div>`);
+      <br><button class="link" data-act="plan-pay" data-id="${plan.id}" aria-label="${t.labelFor(p.record, plan.name)}">${p.record}</button></div>`);
 }
 
 // ---------- The list ----------
@@ -46,13 +45,13 @@ function planCard(plan, today) {
       <span class="title">${plan.name}${plan.voided ? h` <span class="tag">${t.deleted}</span>` : ''}</span>
       <span class="sub">${progress(plan, sums)}</span>${plan.voided ? '' : nextLine(plan, today)}${bar(plan, sums.left)}</span>
       <span class="num amount-side"><strong>${formatMoney(sums.left)}</strong><span class="sub">${p.left}</span></span></button>
-    ${sums.left && !plan.voided ? h`<button class="btn" data-act="plan-pay" data-id="${plan.id}">${p.record}</button>` : ''}</div>`;
+    ${sums.left && !plan.voided ? h`<button class="btn" data-act="plan-pay" data-id="${plan.id}" aria-label="${t.labelFor(p.record, plan.name)}">${p.record}</button>` : ''}</div>`;
 }
 
 export function planList(state, today) {
   const open = activePlans(state).filter((x) => planSums(x).left);
   const rest = state.plans.filter((x) => !open.includes(x)).reverse();
-  return h`${back('home', t.home)}
+  return h`${backLink('home', t.home)}
     <section class="hero"><h1>${p.title}</h1><p class="muted">${p.leftToPay}</p>
       <span class="big num">${formatMoney(totalOnPlans(state))}</span>
       <button class="btn main" style="margin-top:14px" data-act="plan-new">${p.add}</button></section>
@@ -83,7 +82,7 @@ export function planPage(state, id, today) {
         ${x.voided ? h`<span class="tag">${t.deleted}</span>` : x.edited ? h`<span class="tag">${t.edited}</span>` : ''}</span></span><span class="num">${formatMoney(x.amountCents)}</span>`;
     return plan.voided ? h`<li class="row void">${inside}</li>` : h`<li><button class="row ${x.voided ? 'void' : ''}" data-act="plan-entry" data-id="${x.id}">${inside}</button></li>`;
   };
-  return h`${back('plans', p.back)}
+  return h`${backLink('plans', p.back)}
     <section class="hero"><h1>${plan.name}</h1><p class="muted">${plan.voided ? p.deletedNote : p.leftToPay}</p>
       <span class="big num">${formatMoney(sums.left)}</span>
       <p class="muted">${progress(plan, sums)}</p>${bar(plan, sums.left)}

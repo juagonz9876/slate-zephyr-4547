@@ -2,7 +2,7 @@
 // The buttons are in tab-actions.js.
 
 import { fullDate, monthName } from './dates.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { PERIODS, RATE_CAP, SUGGESTED_RATE, showRate, yearlyPercent } from './interest.js';
 import { formatMoney } from './money.js';
 import { getPerson, openCharges, rateOn, ratesOf, readRate, whatIf } from './tabs.js';
@@ -13,7 +13,6 @@ const words = t.interest;
 const cap = RATE_CAP / 1000;
 const field = (label, inside, help = '') => h`<label class="field"><span>${label}</span>${inside}${help ? h`<small>${help}</small>` : ''}</label>`;
 const limits = (id) => h`<button type="button" class="link" data-act="rate-limits" data-id="${id}">${words.limits}</button>`;
-const backTo = (to, label) => h`<button class="link" data-act="go" data-to="${to}">${t.statement.back(label)}</button>`;
 
 /** What a tab's rate is on a date, in a few words. */
 export const rateNow = (person, today) => { const rate = rateOn(person, today); return rate ? words.rate(rate) : words.none; };
@@ -28,7 +27,7 @@ export function interestScreen(state, id, today) {
   const sum = (key) => charges.reduce((n, c) => n + c[key], 0);
   const rates = [...ratesOf(person).reverse(), ...(person.interest ?? []).filter((r) => r.voided)];
   const earning = charges.filter((c) => c.interest + c.interestPaid + c.interestWritten);
-  return h`${backTo(`person/${id}`, person.name)}
+  return h`${backLink(`person/${id}`, person.name)}
     <section class="hero"><h1>${words.title}</h1><p class="muted">${words.owedNow(person.name)}</p>
       <span class="big num">${formatMoney(sum('interest'))}</span>
       <p class="muted">${rateNow(person, today)}. ${words.soFar(formatMoney(sum('interestPaid')), sum('interestWritten') ? formatMoney(sum('interestWritten')) : '')}</p>
@@ -75,7 +74,7 @@ export function whatIfResult(state, id, input, today) {
   try { found = whatIf(state, id, input, today); } catch (error) { return h`<div class="card muted" style="margin-top:16px">${error.message}</div>`; }
   const last = found.months.findLastIndex((m) => m.cents);
   return h`<div class="notice" style="margin-top:16px"><strong>${words.notOwed}.</strong> ${words.notOwedWhy(getPerson(state, id).name)}</div>
-    <div class="card statement"><p class="muted">${words.couldHave}</p><p class="big num" style="font-size:40px;font-weight:700">${formatMoney(found.total)}</p><p class="muted small">${words.rate(found.rate)}. ${words.yearly(yearlyPercent(found.rate))}</p>
+    <div class="card statement"><p class="muted">${words.couldHave}</p><p class="big num" style="font-size:calc(40 * var(--pt));font-weight:700">${formatMoney(found.total)}</p><p class="muted small">${words.rate(found.rate)}. ${words.yearly(yearlyPercent(found.rate))}</p>
       ${last < 0 ? h`<p>${words.nothingYet}</p>` : h`<h3>${words.byMonth}</h3>${found.months.slice(0, last + 1).map((m) => h`<div class="line"><span class="grow">${monthName(m.month)}</span><span class="num">${formatMoney(m.cents)}</span></div>`)}
         <div class="line total"><span class="grow">${words.total}</span><span class="num">${formatMoney(found.total)}</span></div>`}</div>`;
 }

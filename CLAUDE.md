@@ -22,9 +22,10 @@ The owner is not a professional developer, so explain things in plain language.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0 and 1.22.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
+    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0, 1.22.0 and 1.23.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
     It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ, and the ways to choose a language.
     Also run `node tools/check-language.mjs`: it uses the app in Spanish and in English side by side, looks for English left behind, measures the fit at four widths, and tries switching, offline use, forced failures and the link to the Home Screen steps. Its parts can run at the same time too.
+    Also run `node tools/check-access.mjs`: contrast in every look, names, sizes and reading order on every screen, the whole app with only a keyboard, large text, 200% zoom, and the same look as 1.23.0 at the normal text size.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -79,6 +80,7 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 | `js/app.js` | Taps, forms, locking, saving, payout catch-up on open |
 | `sw.js`, `manifest.json` | Offline use and install |
 | `tests/screens.mjs`, `tests/labels.mjs` | Every screen drawn for a test, and the names of buttons and fields in the app |
+| `tools/access.mjs` | What `check-access.mjs` measures, and its walk through every page, form and screen |
 | `tools/tours.mjs` | The taps that `check-off.mjs` and `check-language.mjs` share |
 
 - Balances change only in `addEntry()` and `change()`, so each balance equals the sum of its history. `commit()` refuses to save if not.
@@ -161,6 +163,12 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   - The names of features and buttons were agreed with the owner and are listed in `tests/language.test.mjs`. Don't change one, or use a word it rules out, without asking.
   - "Sobre" means envelope, so avoid it for "about". Amounts look the same in both languages. A typed amount with three digits after a point is refused in Spanish, because it could mean thousands.
   - Spanish is longer. Shorten the text before changing the layout, and keep any style for it under `html:lang(es)`, so English never moves.
+- Easy to see, tap and use (since 1.24.0). `tools/check-access.mjs` checks all of this in a real browser:
+  - Text sizes are `calc(15 * var(--pt))`, never px. That is 15px at the normal size, follows the iPhone's text size, and stops at double. It never goes below today's size, or iPhones would zoom in on boxes. The bottom tabs and emoji in frames stay fixed.
+  - Things side by side wrap only inside the `@container` rule at the end of `styles.css`, so nothing moves at the normal size.
+  - Every button and box is at least 44×44. The edge of a box is `--edge`, which stands out 3 to 1; `--line` is only for dividers.
+  - Two controls on one screen never have the same name. Repeated ones get `t.labelFor(button, name)` or their own text as `aria-label`. A link back is always `backLink()`, which hides its arrow from VoiceOver.
+  - After a new screen or a save the keyboard's place goes to the title (`atTitle()`, `toTitle()`). When a screen is only drawn again, `rememberPlace()` puts it back where it was. Undo is one step back from the title and stays 20 seconds.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
@@ -232,5 +240,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Spanish (built, 1.21.0):** the whole app in Spanish, chosen by the person, with its own passphrase words (only words never written with an accent or ñ). No change to saved budgets or backups.
 - **Home Screen guide (built, 1.22.0):** clearer steps in Help, and a small link to them before setup. No change to saved data.
 - **Legal and privacy (built, 1.23.0):** one page in Help, a changed last welcome text, and a LICENSE file. No change to saved data.
+- **Easier to see, tap and use (built, 1.24.0):** contrast, larger text, zoom, keyboard and VoiceOver. No new features and no change to money, saved data or backups.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

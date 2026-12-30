@@ -22,6 +22,8 @@ function readable(look, light) {
   check(v('muted'), v('raised'));
   check(v('bad'), v('raised'));
   check(v('ink'), v('paper'));
+  check(v('muted'), v('field')); // example text in an empty box
+  for (const on of [v('card'), v('raised'), v('field'), ...pages]) check(v('edge'), on, 3); // the edge of a box
   for (const c of COLORS) {
     check(v('text'), mix(v('card'), c, 0.26));      // envelope tiles
     check(v('bad'), mix(v('card'), c, 0.26), 3);    // large bold amounts

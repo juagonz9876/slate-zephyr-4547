@@ -7,7 +7,7 @@ import { placeField, placeIn } from './cash-views.js';
 import {
   BudgetError, QUICK_AMOUNTS_MAX, activeEnvelopes, batchOf, deposit, getEnvelope, moveSeveral, setQuickAmounts, undoChange, voidEntry, withdraw,
 } from './engine.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { formatMoney, parseMoney, toInput } from './money.js';
 import { t } from './text.js';
 import { dateField, finish as formEnd, icon, noteField } from './views.js';
@@ -18,7 +18,6 @@ export const newDraft = (dir = 'in') => ({ dir, envelopeId: '', amount: '', amou
 // ---------- Screens ----------
 
 const short = (cents) => formatMoney(cents).replace(/\.00$/, '');
-const back = (to, label) => h`<button class="link" data-act="go" data-to="${to}">${label}</button>`;
 
 export const inOutButton = () => h`<button class="btn" style="margin-top:10px" data-act="in-out">${w.feature[0]}</button>`;
 
@@ -51,7 +50,7 @@ export function onePage(state, draft, today) {
   const active = activeEnvelopes(state);
   const env = chosen(state, draft);
   const says = oneSays(state, draft);
-  return h`${back('home', t.home)}<h1>${w.feature[0]}</h1>
+  return h`${backLink('home', t.home)}<h1>${w.feature[0]}</h1>
     ${active.length > 1 ? h`<button class="btn split" data-act="go" data-to="several-at-once"><span>${w.several}</span><span aria-hidden="true">›</span></button>` : ''}
     <form class="stack" style="margin-top:16px" data-form="in-out" novalidate>
       ${direction(draft.dir)}${purchaseHint(draft.dir)}
@@ -85,7 +84,7 @@ export function severalSays(state, draft) {
 
 export function severalPage(state, draft, today) {
   const says = severalSays(state, draft);
-  return h`${back('add-or-take-out', w.back)}<h1>${w.several}</h1>
+  return h`${backLink('add-or-take-out', w.back)}<h1>${w.several}</h1>
     <form class="stack" data-form="in-out-several" novalidate>
       ${direction(draft.dir)}
       <p class="muted">${w.about[draft.dir]}${cashOn(state) ? ` ${w.places}` : ''}</p>
@@ -113,7 +112,7 @@ export function undoAllPart(state, entry) {
 
 // ---------- Buttons and forms ----------
 
-export function inOutActions({ budget, today, go, render, openSheet, ask, finish, okBelowZero, goesTo, cashNotes }) {
+export function inOutActions({ budget, today, go, render, atTitle, openSheet, ask, finish, okBelowZero, goesTo, cashNotes }) {
   let draft = newDraft();
   const root = () => document.querySelector('#main form');
 
@@ -185,7 +184,7 @@ export function inOutActions({ budget, today, go, render, openSheet, ask, finish
         const change = (s) => (dir === 'in' ? deposit : withdraw)(s, input);
         if (!await save(change, w.saved[dir](formatMoney(amountCents), env.name), (x) => (s) => voidEntry(s, x.id)) || !budget()) return;
         render();
-        scrollTo(0, 0);
+        atTitle();
       },
       async 'in-out-several'() {
         keep();

@@ -46,7 +46,7 @@ test('Settings: five rows, Help and What’s new, and every old section is on on
   has('features', 'data-feature=', 'data-setting="resetTo"', 'data-act="edit-reset"', 'data-act="edit-schedule"', 'data-setting="weekStartsOn"', 'data-act="edit-payout"');
   has('security', 'data-setting="lockAfter"', 'data-act="lock"', 'data-act="change-passcode"', 'data-setting="backupEvery"', 'data-act="backup"', 'data-restore');
   has('start-over', 'data-act="reset"', 'data-act="setup-again"', 'data-act="story-replay"');
-  for (const p of PAGES) assert.match(page[p], /data-to="settings">‹ Settings/);
+  for (const p of PAGES) assert.match(page[p], /data-to="settings"><span aria-hidden="true">‹ <\/span>Settings/);
   assert.equal(V.settingsPage(s, 'nothing', '2026-12-18'), undefined);
   assert.equal(V.settingsPage(s, undefined, '2026-12-18'), undefined);
   B.archiveEnvelope(s, 'env-bills');

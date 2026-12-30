@@ -53,7 +53,7 @@ test('spanish: every text is there, with the same blanks', () => {
 test('spanish: nothing was left in English', () => {
   const same = (en, es, path = '') => (typeof en === 'string' ? (en === es && /\p{L}{2}/u.test(en) ? [path] : []) : en && typeof en === 'object' ? Object.keys(en).flatMap((k) => same(en[k], es[k], `${path}.${k}`)) : []);
   assert.deepEqual(same(EN, ES).filter((p) => !/^\.help\.groups\.\d+\.1\.\d+\.(id|feature|see)/.test(p)),
-    ['.language.title', '.language.names.en', '.language.names.es', '.debts.total', '.cash.total', '.search.september', '.paydayPage.total', '.forms.color', '.setup.extras', `.help.groups.${EN.help.groups.length - 1}.0`]);
+    ['.language.title', '.language.names.en', '.language.names.es', '.debts.total', '.cash.total', '.search.september', '.paydayPage.total', '.forms.color', '.forms.colorNames.#ff7a6b', '.setup.extras', `.help.groups.${EN.help.groups.length - 1}.0`]);
   const page = readFileSync(new URL('index.html', root), 'utf8');
   assert.ok(page.includes(`>${EN.opening}</p>`) && page.includes(`aria-label="${EN.mainMenu}"`)); // start.js replaces exactly these
 });

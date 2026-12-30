@@ -2,8 +2,8 @@
 // It makes the same taps in 1.15.0 and in this folder, in a real browser, and compares every screen, question, tap count and the saved data.
 // The same for 1.18.0, also comparing the HTML: with its saved data, on every page with every optional feature on, and on every page with all of them off.
 // A third run with the switch on shows how many taps the warning adds.
-// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, since 1.22.0 with 1.21.0, and since 1.23.0 with 1.22.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
-// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, and the same four for 1.20.0, 1.21.0 and 1.22.0)
+// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, since 1.22.0 with 1.21.0, since 1.23.0 with 1.22.0, and since 1.24.0 with 1.23.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
+// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, and the same four for 1.20.0, 1.21.0, 1.22.0 and 1.23.0)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { openBrowser, serve } from './browser.mjs';
 import { releases } from './releases.mjs';
 import { END, FORMS, LOCKED, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
 
-const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup', '1.22.0', '1.22.0-forms', '1.22.0-settings', '1.22.0-setup'];
+const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup', '1.22.0', '1.22.0-forms', '1.22.0-settings', '1.22.0-setup', '1.23.0', '1.23.0-forms', '1.23.0-settings', '1.23.0-setup'];
 const only = process.argv[2];
 if (only && !PARTS.includes(only)) throw new Error(`Choose one of ${PARTS.join(', ')}`);
 const wanted = (part) => !only || only === part;
@@ -42,6 +42,29 @@ const marked = (on) => {
 const withoutLanguage = (part) => part.replace(/<li><button class="row" data-act="go" data-to="settings\/language">[\s\S]*?<\/li>/, '').replace(/<div class="language">[\s\S]*?<\/div>/, '')
   .replace(/(<div class="ends"><span>)<button [^>]*data-act="language"[\s\S]*?<\/button>/, '$1').replace(/Language \/ Idioma\s+English\s*›\s*/, '').replace(/^Español\s+/, '');
 
+/**
+ * Puts back what 1.24.0 changed on purpose in the HTML: names that only VoiceOver reads, and sizes that follow the phone. No word on the screen changed, so the texts are compared as they are.
+ * Each line is one kind of button or box, with exactly the name it has now. Any other difference still fails.
+ */
+const quoted = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const { en } = TEXT;
+const withoutNames = (html) => {
+  const gone = (before, name) => { html = html.replace(new RegExp(`(<${before}[^>]*?) aria-label="${name}"`, 'g'), '$1'); };
+  html = html.replaceAll('<span aria-hidden="true">‹ </span>', '‹ ').replace(/font-size:calc\((\d+) \* var\(--pt\)\)/g, 'font-size:$1px'); // the same size at the normal text size
+  gone('button class="btn" data-act="debt-pay"', `${quoted(en.debts.paid)}, [^"]+`);
+  gone('button class="(?:btn|link)" data-act="plan-pay"', `${quoted(en.plans.record)}, [^"]+`);
+  gone('button class="row" data-act="go" data-to="person/', '[^"]+, [^"]+');
+  gone('button class="link" data-act="go" data-to="checklist/', 'Checklist for [A-Z][a-z]{2} \\d+, \\d{4}, \\$[\\d.,]+');
+  gone('button class="link" data-act="undo-payday"', 'Undo paycheck of [A-Z][a-z]{2} \\d+, \\d{4}, \\$[\\d.,]+');
+  gone('button class="link" data-act="unarchive"', 'Bring back [^"]+');
+  gone('input type="date" name="dueDate"', 'Date \\d+');
+  gone('input name="dueAmount"', 'Amount \\d+');
+  gone('input name="stop-', `${quoted(en.setup.stopAt)}, [^"]+`);
+  html = html.replace(/aria-label="Remove this date, \d+"/g, 'aria-label="Remove this date"');
+  const colors = Object.values(en.forms.colorNames).join('|');
+  return html.replace(new RegExp(`(name="color" value=")([^"]+)" aria-label="(?:${colors}|${en.forms.otherColor})"`, 'g'), '$1$2" aria-label="Color $2"');
+};
+
 /** Opens the app with this data, or as on a new phone when there is none, and takes the steps. */
 async function run(folder, data, port, steps = STEPS, strip = true) {
   const server = await serve(folder, port);
@@ -54,6 +77,7 @@ async function run(folder, data, port, steps = STEPS, strip = true) {
     const result = await page.run(known(steps, { passcode, backup: releases.find((r) => r.version === '1.20.0').backup }));
     if (page.errors.length) throw new Error(page.errors.join('\n'));
     if (opened) result.log.unshift(opened);
+    result.html = result.html.map((x) => x.map((part) => (folder === root ? withoutNames(part) : part).replace(/<h1([^>]*?) tabindex="-1"/g, '<h1$1'))); // the title takes the keyboard's place since 1.24.0
     if (folder === root && strip) Object.assign(result, { log: result.log.map((x) => x.map(withoutLanguage)), html: result.html.map((x) => x.map(withoutLanguage)) });
     return result;
   } finally { await page.close(); await server.stop(); }
@@ -122,7 +146,7 @@ for (const [what, a, b] of [['saved data', pairs[0], pairs[1]], ['every page, ev
 }
 }
 
-// ---------- Every word the same as in 1.19.0, 1.20.0, 1.21.0 and 1.22.0 ----------
+// ---------- Every word the same as in 1.19.0 to 1.23.0 ----------
 
 /** The last welcome screen was changed on purpose in 1.23.0. Exactly that text is put back before comparing, so any other difference still fails. */
 const oldWelcome = (text) => text.replaceAll(TEXT.en.welcome.screens[3][1], 'No accounts, no sign-up, no one watching. Your numbers are stored on this phone. Save a backup now and then, because nobody else can recover them for you.');
@@ -143,10 +167,10 @@ for (const part of PARTS.slice(2).filter(wanted)) {
   }[piece];
   const folder = unpack(then);
   for (const [i, [what, start, steps]] of runs.entries()) {
-    const [a, b] = await Promise.all([run(folder, start, port + 5, steps), run(root, start, port + 6, steps, !['1.21.0', '1.22.0'].includes(version))]); // these have the ways to choose a language too, so nothing is taken out
+    const [a, b] = await Promise.all([run(folder, start, port + 5, steps), run(root, start, port + 6, steps, !['1.21.0', '1.22.0', '1.23.0'].includes(version))]); // these have the ways to choose a language too, so nothing is taken out
     ok(`${version}, ${what}: every step could be taken`, !b.missed?.length);
     if (b.missed?.length) console.log(b.missed);
-    const same = (x) => sameIds(oldWelcome(JSON.stringify(x ?? null))).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
+    const same = (x) => sameIds(version === '1.23.0' ? JSON.stringify(x ?? null) : oldWelcome(JSON.stringify(x ?? null))).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
     const first = a.log.findIndex((x, n) => same(x) !== same(b.log[n]));
     ok(`${version}, ${what}: all ${a.log.length} screens, questions and messages are the same`, first < 0 && a.log.length === b.log.length);
     if (first >= 0) console.log(a.log[first][0], gap(same(a.log[first]), same(b.log[first])));

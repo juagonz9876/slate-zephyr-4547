@@ -46,9 +46,19 @@ export function debtActions({ budget, today, go, openSheet, ask, finish, okBelow
     },
     'debt-add-date'() {
       const amounts = [...document.querySelectorAll('#date-rows [name=dueAmount]')];
-      document.querySelector('#date-rows').insertAdjacentHTML('beforeend', String(W.dateRow('', amounts.at(-1)?.value ?? '')));
+      document.querySelector('#date-rows').insertAdjacentHTML('beforeend', String(W.dateRow('', amounts.at(-1)?.value ?? '', amounts.length + 1)));
     },
-    'debt-drop-date'({ row }) { document.getElementById(row).remove(); },
+    /** Takes a date off the form. The ones below move up a number, and the keyboard goes to the next one. */
+    'debt-drop-date'({ row }) {
+      const gone = document.getElementById(row);
+      const next = (gone.nextElementSibling ?? gone.previousElementSibling)?.querySelector('[data-act=debt-drop-date]') ?? document.querySelector('[data-act=debt-add-date]');
+      gone.remove();
+      document.querySelectorAll('#date-rows > *').forEach((el, i) => {
+        for (const name of ['dueDate', 'dueAmount']) el.querySelector(`[name=${name}]`).setAttribute('aria-label', d.numbered[name](i + 1));
+        el.querySelector('[data-act=debt-drop-date]').setAttribute('aria-label', d.numbered.remove(i + 1));
+      });
+      next.focus();
+    },
     'debt-pay'({ id }) {
       const debt = D.getDebt(budget(), id);
       openSheet(d.payTitle(debt.name), W.paySheet(budget(), debt, today()), async (data) => {

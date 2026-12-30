@@ -64,7 +64,7 @@ export const ES = {
   searchAndHistory: 'Historial y búsqueda',
 
   settings: {
-    back: '‹ Ajustes',
+    back: 'Ajustes',
     envelopes: ['Sobres y botones', 'Sobres, botones de compra rápida, categorías de gastos'],
     features: ['Funciones', 'Activa o apaga los extras, y prepáralos'],
     look: 'Apariencia',
@@ -73,7 +73,7 @@ export const ES = {
     startOver: ['Empezar de nuevo', 'Borra todo, prepara la app otra vez o mira la bienvenida'],
   },
 
-  home: '‹ Inicio',
+  home: 'Inicio',
   totalOwed: 'En total',
   notSpendable: 'Esto no está en Disponible para gastar, porque tal vez no regrese.',
   emptyOwed: 'Todavía nadie te debe. Presta dinero de un sobre, o anota lo que alguien ya te debe.',
@@ -81,10 +81,11 @@ export const ES = {
   lendMore: 'Prestar más',
   settled: 'No debe nada',
   seeAll: 'Ver todos los cargos y pagos',
+  labelFor: (button, name) => `${button}, ${name}`, // read by VoiceOver when a button or a box is on the screen more than once
   more: (count) => (count === 1 ? '1 cargo más' : `${count} cargos más`),
   onlyGifts: 'Solo regalos',
 
-  back: '‹ Me deben',
+  back: 'Me deben',
   owes: 'Te debe',
   totals: (lent, paid, written) => `En cargos: ${lent}. Te pagó ${paid}.${written ? ` Dado por perdido: ${written}.` : ''}`,
   recordPayment: 'Anotar un pago',
@@ -111,7 +112,6 @@ export const ES = {
   statementFeature: ['Estados de cuenta', 'Haz un resumen de lo que alguien te debe, para compartirlo o guardarlo como PDF. También activa Me deben.'],
   statement: {
     open: 'Hacer un estado de cuenta',
-    back: (name) => `‹ ${name}`,
     title: 'Estado de cuenta',
     choose: 'Qué mostrar',
     show: { charges: 'Cargos', interest: 'Intereses', payments: 'Pagos', writeoffs: 'Dado por perdido', terms: 'Lo que acordaron', envelope: 'El sobre de donde salió cada cargo' },
@@ -313,7 +313,7 @@ export const ES = {
   debts: {
     feature: ['Lo que debo', 'Lleva la cuenta de lo que debes a otras personas o empresas, y de lo que ya pagaste.'],
     title: 'Lo que debo',
-    back: '‹ Lo que debo',
+    back: 'Lo que debo',
     nothing: 'No debes nada',
     add: 'Agregar una deuda',
     empty: 'Todavía no hay deudas. Agrega una para ver cuánto falta.',
@@ -351,7 +351,11 @@ export const ES = {
     noSchedule: 'Sin fechas',
     exactDates: 'En fechas exactas',
     addDate: 'Agregar otra fecha',
-    removeDate: 'Quitar esta fecha',
+    numbered: {
+      dueDate: (number) => `Fecha ${number}`,
+      dueAmount: (number) => `Cantidad ${number}`,
+      remove: (number) => `Quitar esta fecha, ${number}`,
+    },
     cash: '¿Pediste prestado efectivo?',
     noCash: 'No, no cambies ningún sobre',
     cashAmount: '¿Cuánto efectivo entró?',
@@ -396,7 +400,7 @@ export const ES = {
   plans: {
     feature: ['Planes de pago', 'Calcula y sigue los pagos de una compra, como un plan de 6 o 12 meses.'],
     title: 'Planes de pago',
-    back: '‹ Planes de pago',
+    back: 'Planes de pago',
     nothing: 'No falta nada',
     add: 'Agregar un plan',
     empty: 'Todavía no hay planes. Agrega uno para calcular los pagos.',
@@ -565,7 +569,7 @@ export const ES = {
     },
 
     list: 'Lista del día de pago',
-    backToPayday: '‹ Día de pago',
+    backToPayday: 'Día de pago',
     paycheckOf: (date) => `Pago: ${date}`,
     withdraw: 'Sacar del banco',
     tickHelp: 'Marca cada sobre cuando su efectivo ya esté adentro. Toca una cantidad si pusiste más o menos.',
@@ -578,6 +582,7 @@ export const ES = {
     leaveRest: 'Dejar lo demás en el banco',
     openAgain: 'Abrir la lista otra vez',
     openList: 'Lista',
+    openLabel: (date, amount) => `Lista del ${date}, ${amount}`,
     notDone: 'El día de pago todavía no está terminado.',
     goFinish: (amount) => `Abrir la lista: faltan ${amount} por sacar`,
     tickLabel: (envelope, amount) => `${envelope}, ${amount}`,
@@ -635,7 +640,7 @@ export const ES = {
     saved: { in: (amount, name) => `Agregaste ${amount} a ${name}`, out: (amount, name) => `Sacaste ${amount} de ${name}` },
 
     several: 'Varios a la vez',
-    back: '‹ Agregar o sacar dinero',
+    back: 'Agregar o sacar dinero',
     about: {
       in: 'Cada cuadro agrega dinero. Deja un cuadro vacío para saltarte ese sobre. Para sacar dinero, elígelo arriba.',
       out: 'Cada cuadro saca dinero. Deja un cuadro vacío para saltarte ese sobre. Para agregar dinero, elígelo arriba.',
@@ -816,6 +821,7 @@ export const ES = {
     undoTitle: '¿Deshacer este pago?',
     undoAbout: 'Su dinero sale otra vez de todos los sobres. Las anotaciones se quedan en el historial, marcadas como borradas.',
     undoYes: 'Deshacer pago',
+    undoLabel: (date, amount) => `Deshacer pago del ${date}, ${amount}`,
     undoDone: 'Pago deshecho',
   },
 
@@ -843,6 +849,7 @@ export const ES = {
     down: (name) => `Bajar ${name}`,
     archived: 'Sobres archivados',
     bringBack: 'Recuperar',
+    bringBackLabel: (name) => `Recuperar ${name}`,
     quick: 'Botones de compra rápida',
     quickArchived: (envelope) => `Este sobre está archivado: ${envelope}. Toca para elegir otro.`,
     quickFrom: (amount, envelope) => `${amount} de ${envelope}`,
@@ -980,7 +987,8 @@ export const ES = {
     ok: 'Entendido',
     name: 'Nombre',
     color: 'Color',
-    colorName: (color) => `Color ${color}`,
+    colorNames: { '#5b9dff': 'Azul', '#35c08a': 'Verde', '#f2a03d': 'Naranja', '#b48cff': 'Morado', '#ff7a6b': 'Coral', '#3fc4d6': 'Turquesa', '#f06fae': 'Rosa', '#c3cf4a': 'Lima', '#a8b0bd': 'Gris', '#e0b15c': 'Dorado' },
+    otherColor: 'Otro color',
     category: 'Categoría',
     from: 'De',
     to: 'A',
@@ -1362,7 +1370,7 @@ export const ES = {
     turnOn: 'Actívalo',
     turnOnHow: (name) => `En **Ajustes**, abre **Funciones** y marca **${name}**.`,
     goodToKnow: 'Bueno saberlo',
-    back: '‹ Ayuda',
+    back: 'Ayuda',
     groups: [
       ['Para empezar', [
         { id: 'setup', title: 'Preparar tus sobres', words: 'comenzar nuevo instalar primero configurar', about: 'La app te pregunta esto la primera vez que la abres.',
@@ -1566,6 +1574,7 @@ export const ES = {
     open: (version) => `Versión ${version} · Novedades`,
     version: (version) => `Versión ${version}`,
     versions: [
+      ['1.24.0', ['Más fácil de ver, tocar y usar con VoiceOver o un teclado.']],
       ['1.23.0', ['Lee sobre privacidad, respaldos y responsabilidad en Ayuda, en Legal.']],
       ['1.22.0', ['Pasos más claros para poner la app en tu pantalla de inicio, en Ayuda.']],
       ['1.21.0', ['Usa la app en español. Elígelo en Ajustes, en Language / Idioma.']],

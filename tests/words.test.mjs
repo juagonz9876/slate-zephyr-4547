@@ -26,7 +26,7 @@ const LEFT = {
     'spending log': 'where an entry came from. It is saved with the entry and never shown',
     'weekly reset': 'the same',
   },
-  'app.js': { BroadcastChannel: 'the name of a browser feature', AbortError: 'the name of a browser error' },
+  'app.js': { Tab: 'the name of a key', BroadcastChannel: 'the name of a browser feature', AbortError: 'the name of a browser error' },
   'pdf.js': { Helvetica: 'the name of a font', 'Helvetica-Bold': 'the name of a font' },
   'plans.js': { 'payoff plan': 'where an entry came from. It is saved with the entry and never shown' },
 };

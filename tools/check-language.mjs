@@ -115,12 +115,12 @@ async function fit(width, port) {
       await page.run(`await wipe();await put("language","${language}")`);
       await page.load();
       for (let i = 0; i < 4; i++) {
-        story.push(...await page.run(`${MISFITS}const bad=misfits().map(x=>'${language} welcome ${i + 1}: '+x);const b=q('.story .btn.main').getBoundingClientRect();if(b.bottom>innerHeight&&${width >= 375 || i === 3})bad.push('${language} welcome ${i + 1}: the button is at '+b.bottom+' of '+innerHeight);if(${i}<3)q('.story .btn.main').click();else q('.story .btn.main').click();await w(300);return bad`));
+        story.push(...await page.run(`${MISFITS}const bad=misfits().map(x=>'${language} welcome ${i + 1}: '+x);const b=q('.story .btn.main').getBoundingClientRect();if(b.bottom>innerHeight+.5)bad.push('${language} welcome ${i + 1}: the button is at '+b.bottom+' of '+innerHeight);if(${i}<3)q('.story .btn.main').click();else q('.story .btn.main').click();await w(300);return bad`));
       }
     }
     story.push(...await page.run(`${MISFITS}const bad=[];for(const l of ['strong','short','none']){q('[name=level][value='+l+']').click();await w(80);bad.push(...misfits().map(x=>'lock '+l+': '+x))}q('[data-form=first-passcode]').requestSubmit();await until(()=>q('[data-form=setup]'));
       for(const b of [...document.querySelectorAll('[data-act=preset]')]){q('[data-act=preset][data-id='+b.dataset.id+']').click();await w(80);bad.push(...misfits().map(x=>'setup '+b.dataset.id+': '+x))}return bad`));
-    ok(`${width} wide: the welcome in both languages, the lock and the setup fit${width >= 375 ? ', and each welcome button shows without scrolling' : ', and the last welcome button shows without scrolling'}`, story.length ? story : true);
+    ok(`${width} wide: the welcome in both languages, the lock and the setup fit, and each welcome button shows without scrolling`, story.length ? story : true);
     ok(`${width} wide: no page errors`, page.errors.length ? page.errors : true);
   } finally { await page.close(); }
 }

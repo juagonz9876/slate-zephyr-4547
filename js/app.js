@@ -31,7 +31,7 @@ import { language, t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults, homeScreen } from './help.js';
 
-const VERSION = '1.23.0';
+const VERSION = '1.24.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -143,8 +143,47 @@ async function loadPhoto() {
 const route = () => location.hash.slice(1) || 'home';
 
 function go(to) {
-  if (route() === to) { render(); scrollTo(0, 0); } else location.hash = to;
+  if (route() === to) { render(); atTitle(); } else location.hash = to;
 }
+
+/** Starts a new screen: at the top, with the keyboard and VoiceOver on its title. While a form is open, the place stays in the form. */
+function atTitle() {
+  scrollTo(0, 0);
+  if (!sheet.open) toTitle();
+}
+/** Moves only the place, not the page. */
+function toTitle() {
+  const title = $('h1', main);
+  if (!title) return;
+  title.tabIndex = -1;
+  title.focus({ preventScroll: true });
+}
+
+/**
+ * Finds the control that has the keyboard's place again after the screen is drawn again, by what it does.
+ * Gives a function to call after drawing. If the control is gone or can't be used now, the place goes to the one beside it, or to the title.
+ */
+function rememberPlace() {
+  const at = document.activeElement;
+  if (at === main || !at?.closest('#main, #tabs')) return () => {};
+  const root = at.closest('#main') ? main : $('#tabs');
+  const says = ({ dataset }) => JSON.stringify({ ...dataset, touched: undefined });
+  const same = (el) => el.tagName === at.tagName && el.name === at.name && says(el) === says(at) && (el.type !== 'radio' || el.value === at.value);
+  const place = [...root.querySelectorAll(at.tagName)].filter(same).indexOf(at);
+  // On a touch screen, going back to a menu or a box could open it, or bring up the keyboard.
+  const opens = byTouch && at.matches('select, input:not([type=checkbox], [type=radio])');
+  return () => {
+    if (opens || sheet.open) return;
+    if (at.tagName === 'H1') { toTitle(); return; }
+    const found = place < 0 ? null : [...root.querySelectorAll(at.tagName)].filter(same)[place];
+    const next = found?.disabled ? [...found.parentElement.children].find((el) => el.dataset.act === at.dataset.act && !el.disabled) : found;
+    if (next) next.focus({ preventScroll: true }); else toTitle();
+  };
+}
+let byTouch = false; // whether the last thing used was a finger or a mouse, rather than the keyboard
+const usedTouch = (touch) => { byTouch = touch; document.documentElement.classList.toggle('touch', touch); };
+addEventListener('pointerdown', () => usedTouch(true), { capture: true, passive: true });
+addEventListener('keydown', (event) => { if (/^(?:Tab|Arrow)/.test(event.key)) usedTouch(false); }, { capture: true, passive: true });
 
 function showGate(screen) {
   gate = screen;
@@ -152,7 +191,7 @@ function showGate(screen) {
   showLook();
   syncForm(main);
   $('#tabs').innerHTML = '';
-  scrollTo(0, 0);
+  atTitle();
 }
 
 /** The lock choice, before the first setup. Only browsers on an iPhone or iPad have `standalone`, and it is false until the app is opened from its icon. */
@@ -162,8 +201,7 @@ const showLockChoice = () => showGate(G.welcome(false, navigator.standalone === 
 function showStory(step) {
   storyStep = Math.min(Math.max(step, 0), STEPS - 1);
   if (state) render(); else showGate(welcomeScreen(storyStep));
-  scrollTo(0, 0);
-  $('.story h1')?.focus({ preventScroll: true }); // so VoiceOver reads the new screen
+  atTitle();
 }
 
 function leaveSetup() {
@@ -171,7 +209,7 @@ function leaveSetup() {
   firstRun = {};
   showLook();
   render();
-  scrollTo(0, 0);
+  atTitle();
 }
 
 /** Shows only the parts of a form that apply to what is picked right now. */
@@ -216,6 +254,7 @@ function render() {
   if (gate) return;
   const [screen, id] = route().split('/');
   if (screen !== 'help') helpSearch = '';
+  const backToPlace = rememberPlace();
   const draw = {
     home: () => V.home(state, today),
     payday: () => B.hasFeature(state, 'payday') && V.payday(state, payForm, payForm.step === 'amount' ? null : B.previewPayday(state, payForm), today),
@@ -246,10 +285,12 @@ function render() {
     main.innerHTML = V.home(state, today);
   }
   $('#tabs').innerHTML = V.tabBar(state, { envelope: 'home', history: 'home', 'owed-to-me': 'home', person: 'home', statement: 'home', interest: 'home', 'i-owe': 'home', debt: 'home', plans: 'home', plan: 'home', checklist: 'payday', total: 'home', 'add-or-take-out': 'home', 'several-at-once': 'home', appearance: 'settings', help: 'settings', welcome: 'settings' }[screen] ?? screen);
+  backToPlace();
 }
 
 let toastTimer;
 let undoing = null; // the change the Undo button in the message makes
+const UNDO_STAYS = 20_000;
 /** Shows a short message. With `undo`, a change to the budget, it stays longer and offers an Undo button. */
 function toast(message, undo = null) {
   const el = $('#toast');
@@ -257,8 +298,18 @@ function toast(message, undo = null) {
   el.innerHTML = h`<span>${message}</span>${undo ? h`<button data-act="undo">${t.undo}</button>` : ''}`;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, undo ? 8000 : 3200);
+  toastTimer = setTimeout(hideToast, undo ? UNDO_STAYS : 3200);
 }
+// Undo is one step back from the title, also on pages with a link or a notice above it.
+addEventListener('keydown', (event) => {
+  const undoButton = $('#toast button');
+  if (event.key !== 'Tab' || !event.shiftKey || !undoButton || document.activeElement !== $('h1', main)) return;
+  event.preventDefault();
+  undoButton.focus();
+});
+// The message never leaves while the keyboard is on its Undo button.
+$('#toast').addEventListener('focusin', () => clearTimeout(toastTimer));
+$('#toast').addEventListener('focusout', () => { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 5000); });
 function hideToast() {
   undoing = null;
   $('#toast').classList.remove('show');
@@ -344,7 +395,7 @@ function openBudget(nextState, nextSession) {
   tabs?.postMessage('opened');
   if (route() === 'welcome') history.replaceState(null, '', '#home'); // closed during a replay: open the budget, not the story
   render();
-  scrollTo(0, 0);
+  atTitle();
 }
 
 /** Forgets the key and the data, and clears them off the screen. Another tab taking over keeps the saved key. */
@@ -594,6 +645,9 @@ async function finish(change, message, undo = null) {
   if (!state) return;
   render();
   toast(message, undo && !same ? undo(result) : null);
+  // From the title, Undo is one step back. A box that was ticked keeps its place, because unticking it undoes it.
+  const at = document.activeElement;
+  if (!sheet.open && (at === document.body || (undoing && !at.matches('[type=checkbox]')))) toTitle();
 }
 const removeAdded = (entry) => (s) => B.voidEntry(s, entry.id);
 const takeBack = (id) => () => (s) => B.undoChange(s, id);
@@ -695,6 +749,7 @@ const actions = {
     payForm.shortIds = [];
     payForm.step = payForm.step === 'ask' || !hasAsk ? 'amount' : 'ask';
     render();
+    toTitle();
   },
   'pay-short'({ id }) {
     payForm.shortIds.push(id);
@@ -946,7 +1001,7 @@ const lending = tabActions({ budget: () => state, today: () => today, openSheet,
 const shared = { budget: () => state, today: () => today, go, openSheet, ask, finish, okBelowZero, goesTo, amountFrom, tryOut };
 const payoff = planActions(shared);
 const cash = cashActions({ ...shared, commit, render, toast, notesFrom: (change) => notesOf(tried(change)) });
-const inOut = inOutActions({ ...shared, render, cashNotes });
+const inOut = inOutActions({ ...shared, render, atTitle, cashNotes });
 Object.assign(actions, lending.actions, debtActions(shared), payoff.actions, cash.actions, inOut.actions);
 const losesTabs = () => (state?.people.length ? t.losesTabs(state.people.length) : '') + (state?.debts.length ? t.debts.loses(state.debts.length) : '')
   + (state?.plans.length ? t.plans.loses(state.plans.length) : '');
@@ -1012,7 +1067,7 @@ function showPlan() {
   payForm.step = plan.shortfallCents ? 'short' : 'preview';
   payForm.duplicate = B.listPaydays(state).some((p) => p.date === payForm.date && !p.voided);
   render();
-  scrollTo(0, 0);
+  atTitle();
 }
 
 const forms = {
@@ -1052,7 +1107,7 @@ const forms = {
     if (!B.activeEnvelopes(state).some((e) => e.rule?.type === 'ask')) { payForm.askCents = {}; return showPlan(); }
     payForm.step = 'ask';
     render();
-    scrollTo(0, 0);
+    atTitle();
   },
   'pay-ask'(data) {
     payForm.askCents = {};
@@ -1072,6 +1127,8 @@ const forms = {
 document.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-act]');
   if (!button) return;
+  // Safari doesn't put the keyboard's place on a button that is tapped. With it there, closing a form or drawing the screen again can go back to it.
+  if ([document.body, main].includes(document.activeElement)) button.focus({ preventScroll: true });
   try {
     await actions[button.dataset.act](button.dataset, button);
   } catch (error) {
@@ -1278,7 +1335,7 @@ async function postPayouts() {
     <button type="button" class="btn main" data-act="close">${t.forms.ok}</button>`);
 }
 
-addEventListener('hashchange', () => { limit = 50; lending.startOver(); closeSheet(); render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { limit = 50; lending.startOver(); closeSheet(); render(); atTitle(); });
 
 // Coming back to the app on a later day: refresh the date and check payouts.
 document.addEventListener('visibilitychange', async () => {

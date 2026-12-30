@@ -4,14 +4,13 @@ import { showDate } from './dates.js';
 import { activeDebts, datesOf, getDebt, nextDate, suggestPayment, sumsOf, totalIOwe, undated } from './debts.js';
 import { placeField } from './cash-views.js';
 import { getEnvelope } from './engine.js';
-import { h } from './html.js';
+import { backLink, h } from './html.js';
 import { formatMoney, toInput } from './money.js';
 import { t } from './text.js';
 import { amountField, dateField, finish, option } from './views.js';
 
 const d = t.debts;
 const field = (label, inside, help = '') => h`<label class="field"><span>${label}</span>${inside}${help ? h`<small>${help}</small>` : ''}</label>`;
-const back = (to, label) => h`<button class="link" data-act="go" data-to="${to}">${label}</button>`;
 
 /** Never looks full before it is. */
 function bar({ totalCents }, left) {
@@ -36,13 +35,13 @@ function debtCard(debt, today) {
       <span class="title">${debt.name}${debt.voided ? h` <span class="tag">${t.deleted}</span>` : ''}</span>
       <span class="sub">${progress(debt, sums)}</span>${debt.voided ? '' : nextLine(debt, today)}${bar(debt, sums.left)}</span>
       <span class="num amount-side"><strong>${formatMoney(sums.left)}</strong><span class="sub">${d.left}</span></span></button>
-    ${sums.left && !debt.voided ? h`<button class="btn" data-act="debt-pay" data-id="${debt.id}">${d.paid}</button>` : ''}</div>`;
+    ${sums.left && !debt.voided ? h`<button class="btn" data-act="debt-pay" data-id="${debt.id}" aria-label="${t.labelFor(d.paid, debt.name)}">${d.paid}</button>` : ''}</div>`;
 }
 
 export function iOwe(state, today) {
   const open = activeDebts(state).filter((x) => sumsOf(x).left);
   const rest = state.debts.filter((x) => !open.includes(x)).reverse();
-  return h`${back('home', t.home)}
+  return h`${backLink('home', t.home)}
     <section class="hero"><h1>${d.title}</h1><p class="muted">${t.totalOwed}</p>
       <span class="big num">${formatMoney(totalIOwe(state))}</span>
       <button class="btn main" style="margin-top:14px" data-act="debt-new">${d.add}</button></section>
@@ -68,7 +67,7 @@ export function debtPage(state, id, today) {
         ${x.voided ? h`<span class="tag">${t.deleted}</span>` : x.edited ? h`<span class="tag">${t.edited}</span>` : ''}</span></span><span class="num">${formatMoney(x.amountCents)}</span>`;
     return debt.voided ? h`<li class="row void">${inside}</li>` : h`<li><button class="row ${x.voided ? 'void' : ''}" data-act="debt-entry" data-id="${x.id}">${inside}</button></li>`;
   };
-  return h`${back('i-owe', d.back)}
+  return h`${backLink('i-owe', d.back)}
     <section class="hero"><h1>${debt.name}</h1><p class="muted">${debt.voided ? d.deletedNote : d.leftToPay}</p>
       <span class="big num">${formatMoney(sums.left)}</span>
       <p class="muted">${progress(debt, sums)}</p>${bar(debt, sums.left)}
@@ -86,12 +85,12 @@ export function debtPage(state, id, today) {
 // ---------- Forms ----------
 
 let rows = 0;
-/** One payment date in the form. A new one starts with the amount of the one before it. */
-export const dateRow = (date = '', amount = '') => {
+/** One payment date in the form. A new one starts with the amount of the one before it. `number` is only said by VoiceOver. */
+export const dateRow = (date = '', amount = '', number = 1) => {
   const n = `date-row-${rows += 1}`;
-  return h`<div class="pair" id="${n}"><label class="field"><span>${t.date}</span><input type="date" name="dueDate" value="${date}"></label>
-    <label class="field"><span>${t.amount}</span><input name="dueAmount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${amount}"></label>
-    <button type="button" class="btn drop" data-act="debt-drop-date" data-row="${n}" aria-label="${d.removeDate}">✕</button></div>`;
+  return h`<div class="pair" id="${n}"><label class="field"><span>${t.date}</span><input type="date" name="dueDate" value="${date}" aria-label="${d.numbered.dueDate(number)}"></label>
+    <label class="field"><span>${t.amount}</span><input name="dueAmount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${amount}" aria-label="${d.numbered.dueAmount(number)}"></label>
+    <button type="button" class="btn drop" data-act="debt-drop-date" data-row="${n}" aria-label="${d.numbered.remove(number)}">✕</button></div>`;
 };
 
 const envelopeOptions = (state, selected) => state.envelopes.filter((e) => !e.archived || e.id === selected)
@@ -105,7 +104,7 @@ export function debtSheet(state, debt, today) {
       ${debt ? h`<small>${d.totalHelp}</small>` : ''}</label>
     ${debt ? '' : field(d.already, money('already'), d.alreadyHelp)}
     ${field(d.when, h`<select name="plan">${option('none', d.noSchedule, debt?.schedule.length ? 'dates' : 'none')}${option('dates', d.exactDates, debt?.schedule.length ? 'dates' : 'none')}</select>`)}
-    <div class="stack" data-when="plan:dates"><div class="stack" id="date-rows">${debt?.schedule.length ? debt.schedule.map((x) => dateRow(x.date, toInput(x.cents))) : dateRow()}</div>
+    <div class="stack" data-when="plan:dates"><div class="stack" id="date-rows">${debt?.schedule.length ? debt.schedule.map((x, i) => dateRow(x.date, toInput(x.cents), i + 1)) : dateRow()}</div>
       <button type="button" class="btn" data-act="debt-add-date">${d.addDate}</button></div>
     ${field(d.cash, h`<select name="cashInto">${option('', d.noCash, debt?.cash?.envelopeId ?? '')}${envelopeOptions(state, debt?.cash?.envelopeId ?? '')}</select>`)}
     <div class="stack" data-when="cashInto:${cashIds}">${field(d.cashAmount, money('cashAmount', debt?.cash?.cents), d.cashHelp)}${placeField(state, debt?.cash?.envelopeId ?? '', { incoming: true, from: 'cashInto', entry: debt?.cash })}${dateField(debt?.date ?? today, today)}</div>

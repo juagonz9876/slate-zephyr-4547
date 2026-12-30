@@ -74,8 +74,8 @@ export const welcome = (restored = false, hint = '') => h`${restored ? '' : h`<d
 
 const cancel = (restart) => (restart ? h`<button type="button" class="btn" data-act="setup-cancel">${setupText.keep}</button>` : '');
 
-const money = (name, label, hint) => h`<label class="field"><span>${label}</span>
-  <input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0.00">${hint ? h`<small>${hint}</small>` : ''}</label>`;
+const money = (name, label, hint, spoken) => h`<label class="field"><span>${label}</span>
+  <input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0.00" ${spoken ? h`aria-label="${spoken}"` : ''}>${hint ? h`<small>${hint}</small>` : ''}</label>`;
 export const weekdayOptions = (selected) => WEEKDAYS.map((d, i) => h`<option value="${i}" ${i === selected ? h`selected` : ''}>${d}</option>`);
 export const dayField = (name, label, value) => h`<label class="field"><span>${label}</span><select name="${name}">
   ${Array.from({ length: 31 }, (_, i) => h`<option value="${i + 1}" ${i + 1 === value ? h`selected` : ''}>${ordinal(i + 1)}</option>`)}</select></label>`;
@@ -127,7 +127,7 @@ export const envelopeTick = (key, { name, icon, color }, on) => h`<li><label cla
 
 export const envelopePay = (key, name) => (key === 'cushion'
   ? h`<p class="muted small" data-pay="${key}">${setupText.cushionAsks(name)}</p>`
-  : h`<div class="pair" data-pay="${key}">${money(`pay-${key}`, setupText.eachPayday(name))}${money(`stop-${key}`, setupText.stopAt)}</div>`);
+  : h`<div class="pair" data-pay="${key}">${money(`pay-${key}`, setupText.eachPayday(name))}${money(`stop-${key}`, setupText.stopAt, '', t.labelFor(setupText.stopAt, name))}</div>`);
 
 /** Options for "which envelope" menus, limited to the ones ticked. */
 export const pickedOptions = (picked, selected, empty, extra = {}) => h`${Object.entries(extra).map(([id, label]) => h`<option value="${id}" ${id === selected ? h`selected` : ''}>${label}</option>`)}${empty ? h`<option value="">${empty}</option>` : ''}
@@ -139,7 +139,7 @@ const pickMenu = (name, label, prefer, empty, hint) => h`<label class="field"><s
   <select name="${name}" data-picked data-prefer="${prefer}" data-empty="${empty}"></select>${hint ? h`<small>${hint}</small>` : ''}</label>`;
 
 export const colorPicker = (colors, selected) => h`<fieldset><legend>${t.forms.color}</legend><div class="picker">
-  ${[...new Set([...colors, selected])].map((c) => h`<label><input type="radio" name="color" value="${c}" aria-label="${t.forms.colorName(c)}" ${c === selected ? h`checked` : ''}>
+  ${[...new Set([...colors, selected])].map((c) => h`<label><input type="radio" name="color" value="${c}" aria-label="${t.forms.colorNames[c] ?? t.forms.otherColor}" ${c === selected ? h`checked` : ''}>
     <span class="swatch" style="--c:${c}"></span></label>`)}</div></fieldset>`;
 
 export const setup = (restart, today) => h`<h1>${setupText.title}</h1>

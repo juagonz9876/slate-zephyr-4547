@@ -1,8 +1,8 @@
 // Each function turns saved data into the HTML for one screen. Nothing here changes data.
 
-import { fill, h } from './html.js';
+import { backLink, fill, h } from './html.js';
 import { formatMoney, toInput } from './money.js';
-import { WEEKDAYS, addDays, describeSchedule, nextPayday, shortDate, showDate } from './dates.js';
+import { WEEKDAYS, addDays, describeSchedule, fullDate, nextPayday, shortDate, showDate } from './dates.js';
 import { FEATURES, LEFTOVER_CHOICES, LEVELS, lockAfterField, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
 import { MAX_DIM, MODES, THEMES, lookColors } from './theme.js';
 import { TYPE, entryLabel, findEntries, matcher, moveLabel } from './search.js';
@@ -168,7 +168,7 @@ export function envelope(state, id, today, limit) {
   const lentOn = hasFeature(state, 'lending');
   const lent = lentOn ? lentOut(state, id) : 0;
   return h`
-    <button class="link" data-act="go" data-to="home">${t.home}</button>
+    ${backLink('home', t.home)}
     <section class="hero" style="padding-bottom:12px">
       <div class="top"><h1>${e.icon} ${e.name}</h1>${e.archived ? '' : h`<button class="btn small-btn" data-act="edit-envelope" data-id="${id}">${t.changeEnvelope}</button>`}</div>
       <span class="big num ${e.balanceCents < 0 ? 'bad' : ''}">${formatMoney(e.balanceCents)}</span>
@@ -201,7 +201,7 @@ function envelopeFilter(state, key, selected, type) {
 }
 
 export const history = (state, filter, today, limit) => h`
-  <button class="link" data-act="go" data-to="home">${t.home}</button>
+  ${backLink('home', t.home)}
   <h1>${t.searchAndHistory}</h1>
   <div class="card stack">
     <label class="field"><span>${t.historyPage.search}</span><input type="search" data-filter="historySearch" placeholder="${t.historyPage.hint}" value="${filter.historySearch}" enterkeyhint="search" autocomplete="off">
@@ -253,8 +253,8 @@ export function payday(state, form, plan, today) {
       ${recent.length ? h`<h2>${say.recent}</h2><ul class="rows">${recent.map((p) => h`
         <li><div class="row ${p.voided ? 'void' : ''}"><span class="grow"><span class="title num">${formatMoney(p.totalCents)}</span>
           <span class="sub">${showDate(p.date, today)}${p.voided ? ` · ${say.undone}` : ''}</span></span>
-          ${p.voided || !hasFeature(state, 'checklist') ? '' : checklistLink(state, p.groupId)}
-          ${p.voided ? '' : h`<button class="link" data-act="undo-payday" data-id="${p.groupId}">${t.undo}</button>`}</div></li>`)}</ul>` : ''}`;
+          ${p.voided || !hasFeature(state, 'checklist') ? '' : checklistLink(state, p)}
+          ${p.voided ? '' : h`<button class="link" data-act="undo-payday" data-id="${p.groupId}" aria-label="${say.undoLabel(fullDate(p.date), formatMoney(p.totalCents))}">${t.undo}</button>`}</div></li>`)}</ul>` : ''}`;
   }
 
   const title = h`<h1>${say.paycheck(formatMoney(form.payCents))}</h1>`;
@@ -318,7 +318,7 @@ export function spending(state, filter, today) {
   const moved = hasFeature(state, 'reset') && lastLeftover(state, today);
   return h`<h1>${t.nav.spending}</h1>
     ${env ? h`<div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:12px">${icon(env)}
-      <span class="grow">${env.name}</span><strong class="num ${env.balanceCents < 0 ? 'bad' : ''}" style="font-size:22px">${formatMoney(env.balanceCents)}</strong></div>` : ''}
+      <span class="grow">${env.name}</span><strong class="num ${env.balanceCents < 0 ? 'bad' : ''}" style="font-size:calc(22 * var(--pt))">${formatMoney(env.balanceCents)}</strong></div>` : ''}
     ${hasFeature(state, 'weekly') ? h`<div class="card" style="margin-bottom:12px"><span class="muted small">${say.thisBudget[weekOrPeriod(state)]}</span><br>
       <strong>${range(budgetPeriod(state, today))}</strong></div>` : ''}
     <button class="btn main" data-act="purchase">${t.addPurchase}</button>
@@ -351,7 +351,7 @@ export function spendingResults(state, filter, today) {
   const { totalCents, byCategory } = summarize(state, found);
   return h`<h2>${period ? say.summaryFor(range(period)) : say.summary}</h2>
     <div class="card"><span class="muted">${say.total}</span>
-      <div class="num" style="font-size:30px;font-weight:700">${formatMoney(totalCents)}</div>
+      <div class="num" style="font-size:calc(30 * var(--pt));font-weight:700">${formatMoney(totalCents)}</div>
       ${byCategory.map(({ category, cents }) => h`<div class="bar"><div><span>${category.name}</span><span class="num">${formatMoney(cents)}</span></div>
         <div class="meter" style="--c:${category.color}"><i style="width:${percent(cents, totalCents)}%"></i></div></div>`)}</div>
     <h2>${say.purchases}</h2>
@@ -364,7 +364,7 @@ export function spendingResults(state, filter, today) {
 
 const REMIND_DAYS = [1, 3, 7, 14, 30, 60, 90];
 
-const page = (title, body) => h`<button class="link" data-act="go" data-to="settings">${t.settings.back}</button><h1>${title}</h1>${body}`;
+const page = (title, body) => h`${backLink('settings', t.settings.back)}<h1>${title}</h1>${body}`;
 
 function envelopeSettings(state) {
   const say = t.envelopesPage;
@@ -380,7 +380,7 @@ function envelopeSettings(state) {
     <button class="btn" style="margin-top:12px" data-act="edit-envelope">${t.addEnvelope}</button>
     ${archived.length ? h`<h2>${say.archived}</h2><ul class="rows">${archived.map((e) => h`<li style="display:flex;padding-right:16px">
       <button class="row grow" data-act="go" data-to="envelope/${e.id}">${icon(e)}<span class="grow">${e.name}</span></button>
-      <button class="link" data-act="unarchive" data-id="${e.id}">${say.bringBack}</button></li>`)}</ul>` : ''}
+      <button class="link" data-act="unarchive" data-id="${e.id}" aria-label="${say.bringBackLabel(e.name)}">${say.bringBack}</button></li>`)}</ul>` : ''}
 
     <h2>${say.quick}</h2>
     ${state.quickAdds.length ? h`<ul class="rows" style="margin-bottom:12px">${state.quickAdds.map((q, i) => { const env = getEnvelope(state, q.envelopeId); return h`<li style="display:flex;align-items:center;padding-right:6px">
@@ -500,7 +500,7 @@ export function appearance(state, photoReady, deviceIsLight) {
   const { mode } = lookColors(look, deviceIsLight);
   const color = (key, label, now, hint) => h`<div><label class="field"><span>${label}</span><input type="color" data-look="${key}" value="${now}"><small>${hint}</small></label>
     ${look[key] ? h`<button class="link" data-act="look" data-key="${key}" data-value="">${say.useTheme}</button>` : ''}</div>`;
-  return h`<button class="link" data-act="go" data-to="settings">${t.settings.back}</button>
+  return h`${backLink('settings', t.settings.back)}
     <h1>${t.settings.look}</h1>
     <h2>${say.theme}</h2>
     <div class="card themes">${Object.entries(THEMES).map(([id, theme]) => h`<button class="btn" data-act="look" data-key="theme" data-value="${id}" aria-pressed="${id === look.theme}">
