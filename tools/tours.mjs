@@ -6,9 +6,13 @@ import { newBudget } from '../js/seed.js';
 // In the steps, PASS stands for the passcode of the saved data, and BACKUP for its backup file. `known()` fills them in.
 export const TOOLS = `const log=[],html=[],taps={};let step='';
   const settle=async()=>{await w(120);await until(()=>!q('#sheet form')?.dataset.busy);await w(120)};
-  const see=()=>{log.push([step,q('#sheet').open?q('#sheet').innerText:'',message,q('#main').innerText]);html.push([step,q('#sheet').innerHTML,q('#main').innerHTML,q('#tabs').innerHTML])};
+  // A screen is only looked at once every save has finished, from its encryption until the database closes. A computer's disk can pause for seconds, and then the screen from before the tap would still show.
+  let saving=0,last=-1e9;const begin=()=>{let open=true;saving++;return()=>{if(open){open=false;saving--;last=performance.now()}}},saved=()=>!saving&&performance.now()-last>100;
+  const seal=crypto.subtle.encrypt.bind(crypto.subtle);Object.defineProperty(crypto.subtle,'encrypt',{configurable:true,value:async(...x)=>{const end=begin();try{return await seal(...x)}finally{end()}}});
+  const openDb=IDBFactory.prototype.open;IDBFactory.prototype.open=function(...x){const end=begin(),r=openDb.apply(this,x);r.addEventListener('error',end);r.addEventListener('success',()=>{const db=r.result,close=db.close.bind(db);db.close=()=>{close();end()}});return r};
+  const see=async()=>{await until(saved,30000);log.push([step,q('#sheet').open?q('#sheet').innerText:'',message,q('#main').innerText]);html.push([step,q('#sheet').innerHTML,q('#main').innerHTML,q('#tabs').innerHTML])};
   const tap=async(s)=>{const el=typeof s==='function'?s():q(s);if(!el)throw new Error(step+': nothing to tap at '+s);taps[step]=(taps[step]??0)+1;const n=said;el.click();await settle();
-    if(s===yes||/act=(undo|quick|bring-back)\\]/.test(s))await until(()=>said>n||asks()||s===yes&&q('#sheet').open);see()};
+    if(s===yes||/act=(undo|quick|bring-back)\\]/.test(s))await until(()=>said>n||asks()||s===yes&&q('#sheet').open);await see()};
   const yes='#sheet form button.main,#sheet form button.danger',asks=()=>q('#sheet').open&&q('#sheet .pair [data-act=close]');
   let said=0,message='';new MutationObserver(list=>{if(list.some(m=>m.addedNodes.length)){said++;message=q('#toast').textContent}}).observe(q('#toast'),{childList:true}); // a change is saved once its message shows. The text is kept as it arrived, because Undo leaves it after a while
   const save=async()=>{await tap(yes);while(asks())await tap(yes);if(q('#sheet').open)throw new Error(step+': '+q('#sheet').innerText)};
@@ -41,7 +45,7 @@ export const STEPS = `${TOOLS}
 
 // Every page and the everyday taps, for a budget with no optional features.
 export const TOUR = `${TOOLS}
-  for(const p of ['home','envelope/env-savings','envelope/env-food','spending','history','settings','settings/envelopes','settings/features','settings/security','settings/start-over','appearance']){step='page '+p;await go(p);see()}
+  for(const p of ['home','envelope/env-savings','envelope/env-food','spending','history','settings','settings/envelopes','settings/features','settings/security','settings/start-over','appearance']){step='page '+p;await go(p);await see()}
   await start('purchase');await tap('[data-act=purchase]');fill('#sheet',{amount:'12.00',note,envelopeId:'env-spending'});await save();
   step='undo';await tap('#toast [data-act=undo]');
   await start('quick-add');await tap('[data-act=quick]');while(asks())await tap(yes);
@@ -57,8 +61,8 @@ export const TOUR = `${TOOLS}
 export const everyPage = (s) => `${TOOLS}
   for(const p of ${JSON.stringify(['home', 'payday', 'spending', 'history', 'owed-to-me', 'i-owe', 'plans', 'total', 'appearance', 'settings', ...['envelopes', 'features', 'security', 'start-over'].map((x) => `settings/${x}`),
     ...s.envelopes.map((e) => `envelope/${e.id}`), ...s.people.flatMap((p) => ['person', 'statement', 'interest'].map((x) => `${x}/${p.id}`)), ...s.debts.map((d) => `debt/${d.id}`), ...s.plans.map((p) => `plan/${p.id}`),
-    'help/purchase', 'help/fix'])}){step='page '+p;await go(p);see()}
-  await go('history');for(const id of ${JSON.stringify(s.history.filter((x) => ['deposit', 'withdrawal', 'purchase', 'transfer', 'payday'].includes(x.type)).slice(-25).map((x) => x.id))}){step='entry '+id;const el=q('#main [data-act=entry][data-id="'+id+'"]');if(!el)continue;el.click();await settle();see();q('#sheet [data-act=close]').click();await w(60)}${END}`;
+    'help/purchase', 'help/fix'])}){step='page '+p;await go(p);await see()}
+  await go('history');for(const id of ${JSON.stringify(s.history.filter((x) => ['deposit', 'withdrawal', 'purchase', 'transfer', 'payday'].includes(x.type)).slice(-25).map((x) => x.id))}){step='entry '+id;const el=q('#main [data-act=entry][data-id="'+id+'"]');if(!el)continue;el.click();await settle();await see();q('#sheet [data-act=close]').click();await w(60)}${END}`;
 
 export function plainBudget() {
   const day = { date: '2026-12-10', today: '2026-12-10' };
@@ -81,11 +85,11 @@ export const inParts = (steps, from, to) => {
   return `${first}\nconst missed=[];${chosen.map((x) => `try{${x}}catch(e){missed.push(step+': '+e.message);await shut()}`).join('\n')}${last.replace('{log,', '{missed,log,')}`;
 };
 export const FORMS = `${TOOLS}
-  const go2=async(p)=>{await go(p);await settle();see()},send=async(v)=>{if(v)fill('#sheet',v);const n=said;taps[step]=(taps[step]??0)+1;q(yes).click();await settle();await calm(n);see()},
+  const go2=async(p)=>{await go(p);await settle();await see()},send=async(v)=>{if(v)fill('#sheet',v);const n=said;taps[step]=(taps[step]??0)+1;q(yes).click();await settle();await calm(n);await see()},
     calm=async(n)=>{const t=Date.now();await until(()=>said>n||q('#sheet').open||Date.now()-t>1500);await settle()},shut=async()=>{if(q('#sheet').open){q('#sheet [data-act=close]').click();await w(80)}};
-  const main=async(v,form='#main form')=>{if(v)fill(form,v);const n=said;q(form).requestSubmit();taps[step]=(taps[step]??0)+1;await settle();await until(()=>!q(form)?.dataset.busy);await w(150);see()};
+  const main=async(v,form='#main form')=>{if(v)fill(form,v);const n=said;q(form).requestSubmit();taps[step]=(taps[step]??0)+1;await settle();await until(()=>!q(form)?.dataset.busy);await w(150);await see()};
   const at=async(name,page)=>{await shut();step=name;await go2(page)};
-  const pick=async(sel,value)=>{const el=q(sel);if(!el)throw new Error(step+': no '+sel);if(el.type==='checkbox')el.checked=value;else el.value=value;const n=said;for(const e of ['input','change'])el.dispatchEvent(new Event(e,{bubbles:true}));await settle();if(el.dataset.feature||el.dataset.setting)await calm(n);see()};
+  const pick=async(sel,value)=>{const el=q(sel);if(!el)throw new Error(step+': no '+sel);if(el.type==='checkbox')el.checked=value;else el.value=value;const n=said;for(const e of ['input','change'])el.dispatchEvent(new Event(e,{bubbles:true}));await settle();if(el.dataset.feature||el.dataset.setting)await calm(n);await see()};
   const future='2027-12-31',B='env-business',M='env-spending';
   await at('purchase errors','home');await tap('[data-act=purchase]');for(const v of [{amount:'abc'},{amount:'0'},{amount:'5.00'},{note:'Made up',date:future}])await send(v);
   await at('move money errors','envelope/'+B);await tap('[data-act=transfer]');for(const v of [{amount:'x'},{amount:'1.00',fromId:B,toId:B},{toId:M,date:future},{date:'2026-12-20'}])await send(v);
@@ -97,7 +101,7 @@ export const FORMS = `${TOOLS}
   await at('payday','payday');await main({amount:'nope'});await main({amount:'10.00',date:future});await main({amount:'10.00',date:'2026-12-18'});if(q('[data-form=pay-ask]'))await main();
   for(let i=0;i<8&&q('[data-act=pay-short]');i++)await tap('[data-act=pay-short]');for(let i=0;i<3&&q('[data-act=pay-back]');i++)await tap('[data-act=pay-back]');
   await main({amount:'600.00',date:'2026-12-20'});if(q('[data-form=pay-ask]')){await main({'env-cushion':'zz'},'[data-form=pay-ask]');await main({'env-cushion':'9000'},'[data-form=pay-ask]');if(q('[data-act=pay-back]'))await tap('[data-act=pay-back]');if(q('[data-form=pay-ask]'))await main({'env-cushion':'5'},'[data-form=pay-ask]')}
-  taps[step]++;q('[data-act=pay-save]').click();await until(()=>location.hash!=='#payday');await settle();see();
+  taps[step]++;q('[data-act=pay-save]').click();await until(()=>location.hash!=='#payday');await settle();await see();
   await at('undo a paycheck','payday');await tap('[data-act=undo-payday]');await send();
   await at('search spending','spending');for(const v of ['Coffee','zzz','6.49',''])await pick('[data-filter=search]',v);await pick('[data-filter=period]','');await pick('[data-filter=categoryId]','cat-food');
   await at('search history','history');for(const v of ['Dec 18','zzz','yesterday',''])await pick('[data-filter=historySearch]',v);await pick('[data-filter=historyFrom]','2026-12-20');await pick('[data-filter=historyTo]','2026-12-01');if(q('[data-act=clear-search]'))await tap('[data-act=clear-search]');
@@ -112,36 +116,36 @@ export const FORMS = `${TOOLS}
   await at('switches','settings/features');for(const id of [...document.querySelectorAll('[data-feature]')].map(e=>e.dataset.feature))for(const on of [false,true]){if(q('[data-feature="'+id+'"]').checked===on)continue;step='switch '+id+' '+on;await pick('[data-feature="'+id+'"]',on);for(let i=0;i<3&&asks();i++)await tap(yes);await shut()}
   await at('settings menus','settings/features');for(const v of ['leave','ask'])await pick('[data-setting=resetTo]',v);await go2('settings/envelopes');await pick('[data-setting=spendingEnvelopeId]','');await go2('settings/features');await go2('home');await go2('settings/envelopes');await pick('[data-setting=spendingEnvelopeId]',M);
   await at('security menus','settings/security');for(const v of ['old','5','60','now'])await pick('[data-setting=lockAfter]',v);for(const e of [...q('[data-setting=backupEvery]').options])await pick('[data-setting=backupEvery]',e.value);await tap('[data-act=backup]');
-  await at('look','appearance');for(const b of [...document.querySelectorAll('[data-act=look]')].map(e=>'[data-key="'+e.dataset.key+'"][data-value="'+e.dataset.value+'"]'))if(q(b))await tap(b);give('#main input[type=file]',new File(['x'],'x.txt',{type:'text/plain'}));await w(500);see();
-  const c=document.createElement('canvas');c.width=c.height=40;c.getContext('2d').fillRect(0,0,40,40);give('#main input[type=file]',new File([await new Promise(r=>c.toBlob(r))],'x.png',{type:'image/png'}));await until(()=>q('[data-act=remove-photo]'));await settle();see();await tap('[data-act=remove-photo]');await send();await go2('appearance');await tap('[data-act=reset-look]');
+  await at('look','appearance');for(const b of [...document.querySelectorAll('[data-act=look]')].map(e=>'[data-key="'+e.dataset.key+'"][data-value="'+e.dataset.value+'"]'))if(q(b))await tap(b);give('#main input[type=file]',new File(['x'],'x.txt',{type:'text/plain'}));await w(500);await see();
+  const c=document.createElement('canvas');c.width=c.height=40;c.getContext('2d').fillRect(0,0,40,40);give('#main input[type=file]',new File([await new Promise(r=>c.toBlob(r))],'x.png',{type:'image/png'}));await until(()=>q('[data-act=remove-photo]'));await settle();await see();await tap('[data-act=remove-photo]');await send();await go2('appearance');await tap('[data-act=reset-look]');
   await at('restore','settings/security');const file=(t)=>give('#main input[type=file]',new File([t],'b.json',{type:'application/json'}));
-  for(const t of ['nothing','{}','{"a":1}']){file(t);await w(300);see();await shut()}file(BACKUP);await until(()=>q('#sheet').open);see();for(const p of ['','wrong one here 12',PASS])await send({passcode:p});for(let i=0;i<3&&asks();i++)await tap(yes);await w(400);see();
+  for(const t of ['nothing','{}','{"a":1}']){file(t);await w(300);await see();await shut()}file(BACKUP);await until(()=>q('#sheet').open);await see();for(const p of ['','wrong one here 12',PASS])await send({passcode:p});for(let i=0;i<3&&asks();i++)await tap(yes);await w(400);await see();
   await at('passcode','settings/security');await tap('[data-act=change-passcode]');for(const v of [{current:''},{current:PASS,level:'strong',passcode:'a'},{passcode:'short',again:'short'}])await send(v);q('#sheet [name=understood]').checked=true;for(const p of ['short','aaaaaaaaaaaa']){await send({current:PASS,passcode:p,again:p})}await tap('#sheet [data-act=reveal]');
   await send({current:PASS,level:'short',passcode:'12a',again:'12a'});for(const p of ['1234','111111','123456','294817'])await send({passcode:p,again:p,current:PASS});await settle();await go2('settings/security');await go2('settings');
   step='backup password';await go2('settings/security');await tap('[data-act=backup]');for(const v of [{passcode:'a',again:'b'},{passcode:'short',again:'short'},{passcode:'plum river stone lamp',again:'plum river stone lamp'}])await send(v);await until(()=>q('#sheet [data-act=backup]'));await tap('#sheet [data-act=backup]');
   await at('sample and start over','settings/start-over');await tap('[data-act=setup-again]');await send();await tap('[data-act=setup-cancel]');await go2('settings/start-over');await tap('[data-act=reset]');await send();for(const p of ['home','payday','spending','history','settings/envelopes'])await go2(p);
-  await at('lock','settings/security');await tap('[data-act=lock]');for(const p of ['','111112','111113','111114','111115','111116','111117'])if(!q('[data-unlock]').disabled)await main({passcode:p});await w(200);see();
+  await at('lock','settings/security');await tap('[data-act=lock]');for(const p of ['','111112','111113','111114','111115','111116','111117'])if(!q('[data-unlock]').disabled)await main({passcode:p});await w(200);await see();
   const V=await import('/js/vault.js');let text;for(const p of ['294817',PASS])try{({text}=await V.openWithPasscode(await get('vault'),p));break}catch{}if(!text)missed.push('the saved data at the end');return {log,html,taps,text};`;
 
 export const SETUP = `${FORMS.slice(0, FORMS.indexOf("await at('purchase errors'"))}
-  step='story';see();for(let i=0;i<8&&q('[data-act=story-step]');i++){const b=[...document.querySelectorAll('[data-act=story-step]')].at(-1);if(!b.matches('.main'))break;await tap(()=>b)}await tap(()=>[...document.querySelectorAll('[data-act=story-end]')].at(-1));
-  const file=(t)=>give('#main input[type=file]',new File([t],'b.json',{type:'application/json'}));step='restore first';file('nothing');await w(300);see();if(q('#sheet').open)await shut();
+  step='story';await see();for(let i=0;i<8&&q('[data-act=story-step]');i++){const b=[...document.querySelectorAll('[data-act=story-step]')].at(-1);if(!b.matches('.main'))break;await tap(()=>b)}await tap(()=>[...document.querySelectorAll('[data-act=story-end]')].at(-1));
+  const file=(t)=>give('#main input[type=file]',new File([t],'b.json',{type:'application/json'}));step='restore first';file('nothing');await w(300);await see();if(q('#sheet').open)await shut();
   step='passcode';await main({level:'strong',passcode:'',again:''});await main({passcode:'a',again:'b'});await main({passcode:'violet harbor maple 42',again:'violet harbor maple 42'});await tap('[data-act=reveal]');for(const v of ['now','old','5','60'])await pick('[name=lockAfter]',v);
-  for(const l of ['none','short','strong']){q('[name=level][value='+l+']').click();await settle();see()}q('[name=understood]').checked=true;await main();
+  for(const l of ['none','short','strong']){q('[name=level][value='+l+']').click();await settle();await see()}q('[name=understood]').checked=true;await main();
   step='setup';for(const b of [...document.querySelectorAll('[data-act=preset]')].map(e=>e.dataset.id))await tap('[data-act=preset][data-id='+b+']');
   for(const f of ['weekly','biweekly','semimonthly','monthly'])await pick('[name=frequency]',f);await pick('[name=frequency]','weekly');
   await tap('[data-act=add-own]');await send({name:''});await send({name:'Kites',target:'x'});await send({target:'50.00'});
   await pick('[name=stop-bills]','20');await main();await pick('[name=pay-bills]','abc');await main();await pick('[name=pay-bills]','30');for(const b of [...document.querySelectorAll('[data-envelope]')].map(e=>e.value))q('[name=has-'+b+']').checked=false;await main();
   await tap('[data-act=preset][data-id=full]');for(const [n,v] of [['payoutAmount','x'],['payoutAmount','50'],['resetAmount','5']])if(q('[name='+n+']').offsetParent){await pick('[name='+n+']',v);if(v==='x')await main()}await main();
-  await until(()=>q('[data-act=first-export]'));see();await tap('[data-act=first-export]');await until(()=>!q('[data-act=first-finish]').disabled);await tap('[data-act=first-finish]');await until(()=>q('#tabs button'),9000).catch(()=>{throw new Error(step+' finish: '+q('#toast').textContent+q('#main').innerText.slice(0,300))});await w(300);see();
+  await until(()=>q('[data-act=first-export]'));await see();await tap('[data-act=first-export]');await until(()=>!q('[data-act=first-finish]').disabled);await tap('[data-act=first-finish]');await until(()=>q('#tabs button'),9000).catch(()=>{throw new Error(step+' finish: '+q('#toast').textContent+q('#main').innerText.slice(0,300))});await w(300);await see();
   for(const p of ['home','payday','spending','history','settings','settings/envelopes','settings/features','settings/security','settings/start-over','appearance'])await go2(p);
-  step='set up again';await go2('settings/start-over');await tap('[data-act=setup-again]');await send();await tap('[data-act=preset]:nth-of-type(2)');await main();await until(()=>q('#tabs button'),4000).catch(()=>{throw new Error(step+': '+[...document.querySelectorAll('.error')].map(e=>e.textContent)+location.hash+q('#main').innerText.slice(0,300))});await w(300);see();
+  step='set up again';await go2('settings/start-over');await tap('[data-act=setup-again]');await send();await tap('[data-act=preset]:nth-of-type(2)');await main();await until(()=>q('#tabs button'),4000).catch(()=>{throw new Error(step+': '+[...document.querySelectorAll('.error')].map(e=>e.textContent)+location.hash+q('#main').innerText.slice(0,300))});await w(300);await see();
   const V=await import('/js/vault.js');const {text}=await V.openWithPasscode(await get('vault'),'violet harbor maple 42');return {log,html,taps,text};`;
 
 // A saved budget from a newer version, which this one can't open.
 export const LOCKED = `${TOOLS}
   const V=await import('/js/vault.js');const box=await get('vault');const {session}=await V.openWithPasscode(box,'PASS');step='newer data';
-  const {text}=await V.openWithPasscode(box,'PASS');const bad={...JSON.parse(text),schemaVersion:99};await put('vault',await V.seal(JSON.stringify(bad),session));await go('settings/security');await tap('[data-act=lock]');fill('#main form',{passcode:'PASS'});q('#main form').requestSubmit();await until(()=>q('[data-act=try-again]'));see();
+  const {text}=await V.openWithPasscode(box,'PASS');const bad={...JSON.parse(text),schemaVersion:99};await put('vault',await V.seal(JSON.stringify(bad),session));await go('settings/security');await tap('[data-act=lock]');fill('#main form',{passcode:'PASS'});q('#main form').requestSubmit();await until(()=>q('[data-act=try-again]'));await see();
   return {log,html,taps,text};`;
 
 /** Puts the real passcode and backup file into the steps. */
