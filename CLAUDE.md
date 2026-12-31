@@ -21,11 +21,13 @@ The owner is not a professional developer, so explain things in plain language.
   - Every change to how data is saved raises `SCHEMA_VERSION` and adds a step to `upgrade()`. Keep every old step.
   - Before every upload, run `node tools/check-updates.mjs` and show the owner the results. It updates from **every** released
     version in a real browser and compares balances, history, settings, photos and old backups.
+    It also goes back: what this version saves has to open in the version before it, while both have the same data version.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0, 1.22.0 and 1.23.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
+    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0, 1.22.0, 1.23.0 and 1.24.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
+    Home has a new layout since 1.25.0, so there `homeOf()` in `tools/tours.mjs` compares every amount, date, name, button and message instead. No other screen may differ. If Home gets a new text, teach `homeOf()` to read it, or the check fails.
     It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ, and the ways to choose a language.
     Also run `node tools/check-language.mjs`: it uses the app in Spanish and in English side by side, looks for English left behind, measures the fit at four widths, and tries switching, offline use, forced failures and the link to the Home Screen steps. Its parts can run at the same time too.
-    Also run `node tools/check-access.mjs`: contrast in every look, names, sizes and reading order on every screen, the whole app with only a keyboard, large text, 200% zoom, and the same look as 1.23.0 at the normal text size.
+    Also run `node tools/check-access.mjs`: contrast in every look, names, sizes and reading order on every screen, the whole app with only a keyboard, large text, 200% zoom, and the same look as 1.24.0 and 1.23.0 at the normal text size, except on Home.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -37,9 +39,13 @@ The owner is not a professional developer, so explain things in plain language.
 ## Run and test (nothing to install; needs Node 22+)
 - Run: `node tools/serve.mjs`, then open http://localhost:8080. Encryption needs https or localhost, so not over plain Wi-Fi.
 - Test: `node --test tests/*.test.mjs`
+- **Sheets open at full height.** Before every upload, also run `node tools/check-sheets.mjs`: every sheet has to open at its full height, and sit right above the keyboard while someone types.
+  A phone's numbers about the keyboard (`visualViewport`) can be wrong, late or missing, so `fitKeyboard()` only trusts them while the place is in a text box of an open sheet. Never keep one of those numbers for later. No computer shows this fault by itself, so it is imitated.
+  The outline on a sheet's title is hidden after a finger only (`.finger`). It has to stay for the keyboard and VoiceOver.
 - **Browser checks never save to the real Downloads folder.** Every check in a real browser, including one-off scripts outside this repo, must
   open Chrome with `openBrowser()` from `tools/browser.mjs` and end with `close()`. It sends saved files, such as backups, to a temporary
   folder and deletes it afterwards. Never start Chrome another way. Test files in Downloads look just like someone's real backups.
+  Checks that restore an old backup run on `QUIET_DAY`, because a payout in the made-up data comes due at the end of a month and then adds an entry and its own message.
 - **After changing any app file: `node tools/stamp.mjs`.** Installed phones only update when the stamp in `sw.js`
   changes. A test fails if you forget. New app files must be added to `FILES` in `sw.js`.
 
@@ -169,6 +175,10 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   - Every button and box is at least 44×44. The edge of a box is `--edge`, which stands out 3 to 1; `--line` is only for dividers.
   - Two controls on one screen never have the same name. Repeated ones get `t.labelFor(button, name)` or their own text as `aria-label`. A link back is always `backLink()`, which hides its arrow from VoiceOver.
   - After a new screen or a save the keyboard's place goes to the title (`atTitle()`, `toTitle()`). When a screen is only drawn again, `rememberPlace()` puts it back where it was. Undo is one step back from the title and stays 20 seconds.
+- Home (since 1.25.0) goes: messages, the summary card, the buttons, envelopes, "Debts and totals", the latest history, search. Everything is inside `.home`, and its styles start with that or with a class used only there, so no other screen changes.
+  - The big amount has smaller cents. `bigMoney()` writes it twice: whole and unseen for VoiceOver, so it is read as one number, and in parts for the eyes only. `--long` keeps long amounts on one line.
+  - The day bar is only a picture: the line under it says the same. A period of up to 16 days has a piece per day, a longer one is solid. On the last day the line says "today" (`lastDay`).
+  - An optional feature that is off leaves no trace on Home. A new list or total goes in "Debts and totals".
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
@@ -241,5 +251,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Home Screen guide (built, 1.22.0):** clearer steps in Help, and a small link to them before setup. No change to saved data.
 - **Legal and privacy (built, 1.23.0):** one page in Help, a changed last welcome text, and a LICENSE file. No change to saved data.
 - **Easier to see, tap and use (built, 1.24.0):** contrast, larger text, zoom, keyboard and VoiceOver. No new features and no change to money, saved data or backups.
+- **Clearer Home (built, 1.25.0):** a new layout for Home only. No new features and no change to money, saved data or backups.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

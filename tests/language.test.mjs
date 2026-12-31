@@ -75,6 +75,7 @@ test('spanish: uses the agreed words', () => {
   };
   for (const [path, text] of Object.entries(agreed)) assert.equal(path.split('.').reduce((v, k) => v?.[k], ES), text, path);
   assert.equal(ES.homePage.decide('$20.00'), 'Decidir qué hacer con $20.00');
+  assert.deepEqual([ES.homePage.others, ES.homePage.spent, ES.homePage.nextPayday, ES.homePage.day(4, 7, 'dom, 3 ene'), ES.homePage.lastDay(7)], ['Deudas y totales', 'Gastado hasta ahora', 'Próximo día de pago', 'Día 4 de 7, hasta el dom, 3 ene', 'Día 7 de 7, hasta hoy']);
   assert.equal(ES.cash.goFinish('$80.00'), 'Abrir la lista: faltan $80.00 por sacar');
   assert.match(ES.envelopeForm.target, /^Meta\b/);
   assert.equal(ES.plans.deadline.includes('fecha límite'), true);

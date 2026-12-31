@@ -198,9 +198,9 @@ test('I owe: in History and search, but never in Spending totals', () => {
   assert.equal(B.summarize(s, B.findPurchases(s)).totalCents, 700);
   const home = String(V.home(s, DAY));
   assert.match(home, /Debt payment: Riley/);
-  assert.match(home, /data-to="i-owe"><span>I owe<\/span><span class="muted">\$74\.00/);
+  assert.match(home, /data-to="i-owe">\s*<span class="grow">I owe<\/span><span class="muted">\$74\.00/);
   B.setFeature(s, 'lending', true, DAY);
-  assert.match(String(V.home(s, DAY)), /class="pair even"><button[^>]*data-to="owed-to-me"[\s\S]*?data-to="i-owe"/);
+  assert.match(String(V.home(s, DAY)), /<h2>Debts and totals<\/h2><ul class="rows"><li><button[^>]*data-to="owed-to-me"[\s\S]*?data-to="i-owe"/);
 });
 
 test('I owe: the screens and forms show what matters, and names never run as code', () => {

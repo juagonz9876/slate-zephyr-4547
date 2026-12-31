@@ -21,7 +21,11 @@ const PAGE = `const q=s=>document.querySelector(s),w=ms=>new Promise(r=>setTimeo
   const dbDo=(mode,f)=>new Promise((res,rej)=>{const o=indexedDB.open('budget-app',1);o.onupgradeneeded=()=>o.result.createObjectStore('kv');o.onsuccess=()=>{const t=o.result.transaction('kv',mode);const r=f(t.objectStore('kv'));t.oncomplete=()=>{o.result.close();res(r?.result)};t.onabort=()=>rej(t.error)}});
   const get=(k)=>dbDo('readonly',s=>s.get(k)),put=(k,v)=>dbDo('readwrite',s=>s.put(v,k)),wipe=()=>dbDo('readwrite',s=>s.clear());`;
 
-export async function openBrowser(url) {
+/** A day on which nothing in the saved data is due. Once its payout comes due, opening an old backup adds an entry and shows another message, so checks that compare a restored backup use this day. */
+export const QUIET_DAY = '2026-12-30';
+
+/** With `day`, the app believes it is that day. Its clock keeps running from noon. */
+export async function openBrowser(url, { day } = {}) {
   const path = chromePath();
   if (!path) throw new Error('Chrome was not found. Set CHROME to its path.');
   const profile = mkdtempSync(join(tmpdir(), 'budget-check-'));
@@ -52,6 +56,7 @@ export async function openBrowser(url) {
   ws.onclose = () => { for (const [, no] of waiting.values()) no(new Error('Chrome closed too early')); waiting.clear(); };
   const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params })); });
   await Promise.all(['Runtime.enable', 'Page.enable'].map((m) => send(m)));
+  if (day) await send('Page.addScriptToEvaluateOnNewDocument', { source: `{const Real=Date,shift=${Date.parse(`${day}T12:00:00`) - Date.now()};Date=class extends Real{constructor(...x){if(x.length)super(...x);else super(Real.now()+shift)}static now(){return Real.now()+shift}}}` });
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads }); // if this fails, no check runs
   await send('Emulation.setDeviceMetricsOverride', { width: 440, height: 956, deviceScaleFactor: 1, mobile: true });
 

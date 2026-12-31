@@ -187,7 +187,7 @@ test('left to spend: adds up the chosen envelopes', () => {
   B.deposit(s, { envelopeId: SAVE, amountCents: 111, date: DAY, today: DAY });
   B.setCounted(s, [SAVE, SPEND]);
   assert.equal(B.leftToSpend(s).cents, 13111);
-  assert.match(String(V.home(s, DAY)), /Left to spend<\/h1>\s*<span class="big num ">\$131\.11/);
+  assert.match(String(V.home(s, DAY)), /Left to spend<\/h1>\s*<span class="big num "[^>]*><span class="whole">\$131\.11<\/span><span aria-hidden="true">\$131<span class="cents">\.11</);
   s.envelopes.forEach((e) => { e.countsTowardSpendable = false; });
   assert.deepEqual(B.leftToSpend(s).envelopes.map((e) => e.id), [SPEND]);
   assert.throws(() => B.setCounted(s, []), /at least one/);
@@ -201,7 +201,8 @@ test('left to spend: names the period and what it has used', () => {
   buy(s, { date: '2026-12-08', note: 'Last week' });
   const page = String(V.home(s, DAY));
   assert.match(page, /Left to spend this week/);
-  assert.match(page, /Until Sat, Dec 19\. Spent so far: <span class="num">\$12\.50/);
+  assert.match(page, /Spent so far<\/span> <strong>\$12\.50</);
+  assert.match(page, /Day 6 of 7, until Sat, Dec 19</);
 });
 
 test('can I afford this: says what would be left and who has enough, and changes nothing', () => {

@@ -8,7 +8,7 @@
 import { fileURLToPath } from 'node:url';
 import { TEXT } from '../js/text.js';
 import { ES } from '../js/text-es.js';
-import { openBrowser, serve, wait } from './browser.mjs';
+import { QUIET_DAY, openBrowser, serve, wait } from './browser.mjs';
 import { releases } from './releases.mjs';
 import { END, FORMS, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
 
@@ -28,8 +28,8 @@ const seal = (s) => `const V=await import('/js/vault.js');await put('vault',awai
 const UNLOCK = `await until(()=>q('[data-unlock]')&&!q('[data-unlock]').disabled);q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>q('#tabs button'));await w(400);if(q('#sheet').open)q('#sheet [data-act=close]').click();await w(100);`;
 
 /** Opens the app in one language, with this data or as a new phone. */
-async function open(port, language, s) {
-  const page = await openBrowser(`http://localhost:${port}/`);
+async function open(port, language, s, clock) {
+  const page = await openBrowser(`http://localhost:${port}/`, clock);
   await page.load();
   if (language !== 'en') await page.run(`await put('language','${language}')`);
   if (s) await page.run(seal(s));
@@ -129,7 +129,7 @@ async function fit(width, port) {
 
 const TAP = `let n=0;const tap=async(s)=>{const el=q(s);if(!el)throw new Error('nothing to tap at '+s);n++;el.click();await w(120)};`;
 async function switching(port, server) {
-  const page = await open(port, 'en', data);
+  const page = await open(port, 'en', data, { day: QUIET_DAY });
   const { run, load } = page;
   const settled = async (test) => { for (let i = 0; i < 150; i++) { await wait(100); try { if (await run(`return ${test}`)) return true; } catch { /* reloading */ } } return false; };
   const vault = () => run("return JSON.stringify(await get('vault'))");

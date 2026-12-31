@@ -184,7 +184,7 @@ test('plans: Home speaks up only when something is due today or overdue, and onl
   const x = plan(s, { totalCents: 4000, target: '2027-01-08', first: '2026-12-25' });
   const home = (today) => String(V.home(s, today));
   assert.doesNotMatch(home(DAY), /plan-pay|overdue|due today/);
-  assert.match(home(DAY), /data-to="plans"><span>Payoff plans<\/span><span class="muted">\$40\.00/);
+  assert.match(home(DAY), /data-to="plans">\s*<span class="grow">Payoff plans<\/span><span class="muted">\$40\.00/);
   assert.match(home('2026-12-25'), /class="notice ">[\s\S]*?\$13\.34 is due today[\s\S]*?data-act="plan-pay"/);
   assert.match(home('2027-01-02'), /class="notice alert"><strong>Sofa<\/strong>[\s\S]*?\$26\.68 is overdue \(2 payments\)/);
   pay(s, x, 4000);
@@ -192,7 +192,7 @@ test('plans: Home speaks up only when something is due today or overdue, and onl
   B.setFeature(s, 'payoff', false, DAY);
   assert.doesNotMatch(home('2027-02-01'), /payoff/i);
   for (const f of ['payoff', 'lending', 'owing']) B.setFeature(s, f, true, DAY);
-  assert.match(home(DAY), /<div class="pair even"><button[^>]*data-to="owed-to-me"[\s\S]*?data-to="i-owe"[\s\S]*?<\/div><button[^>]*data-to="plans"/);
+  assert.match(home(DAY), /<h2>Debts and totals<\/h2><ul class="rows"><li><button[^>]*data-to="owed-to-me"[\s\S]*?data-to="i-owe"[\s\S]*?data-to="plans"/);
 });
 
 test('plans: moving a date, also past the deadline, and the part that is paid stays', () => {

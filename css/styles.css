@@ -20,7 +20,7 @@
   --bad: #ff8f85;
   --radius: 18px;
   --tabbar: 58px;
-  --kb: 0px;             /* keyboard height, set by app.js */
+  --kb: 0px;             /* keyboard height while someone types in a sheet, set by app.js */
   /* One 17th of the text size, so calc(15 * var(--pt)) is 15px at the normal size. It follows the phone's text size, from
      today's size (smaller would make iPhones zoom in on every box) up to double. */
   --pt: calc(clamp(17px, 1rem, 34px) / 17);
@@ -69,7 +69,7 @@ p.num { white-space: normal; } /* a sentence with amounts, not one amount */
 button, input, select, textarea { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; touch-action: manipulation; }
 :focus-visible, .btn:has(> input:focus-visible) { outline: 3px solid var(--link); outline-offset: 2px; }
-h1:focus-visible, .touch :is(button, [type=checkbox]):focus-visible { outline: none; } /* the title only marks the place, and after a touch app.js puts the place back without a sign */
+h1:focus-visible, .finger #sheet-title:focus-visible, .touch :is(button, [type=checkbox]):focus-visible { outline: none; } /* the title only marks the place, and after a touch app.js puts the place back without a sign. A sheet's title keeps its outline for the keyboard and VoiceOver */
 .btn {
   display: block; width: 100%; min-height: 52px; padding: 12px 18px; border-radius: 14px;
   background: var(--raised); font-weight: 600; text-align: center;
@@ -127,10 +127,9 @@ button.row:active { background: var(--raised); }
 .tag { display: inline-block; font-size: calc(12 * var(--pt)); font-weight: 600; padding: 1px 7px; border-radius: 6px; background: var(--raised); color: var(--muted); }
 .void .title, .void .num { text-decoration: line-through; color: var(--muted); }
 
-/* Home */
+/* The big number at the top of a page */
 .hero { padding: 4px 0 18px; }
 .hero .big { display: block; font-size: clamp(46px, 15vw, calc(68 * var(--pt))); font-weight: 750; letter-spacing: -.04em; line-height: 1.1; }
-.hero h1.lead { font-size: calc(18 * var(--pt)); letter-spacing: 0; margin: 0; }
 .small-btn { display: inline-flex; align-items: center; gap: 10px; width: auto; min-height: 44px; margin: 8px 0 14px; padding: 8px 16px; font-size: calc(15 * var(--pt)); border: 1px solid var(--line); }
 .small-btn svg { width: 12px; height: 8px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .parts { list-style: none; padding: 0; margin: 10px 0 4px; }
@@ -141,21 +140,59 @@ button.row:active { background: var(--raised); }
 .quick .btn span { display: block; overflow-wrap: anywhere; }
 .quick .btn .num { font-size: calc(15 * var(--pt)); }
 .found { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+
+/* Home. Cards share one corner, one soft shadow and even spaces, and the summary has the fold of an envelope. */
+.home { --radius: 20px; --soft: inset 0 0 0 1px rgb(255 255 255 / .07), inset 0 1px 0 rgb(255 255 255 / .06), 0 10px 22px -12px rgb(0 0 0 / .65); }
+.light .home { --soft: inset 0 0 0 1px rgb(0 0 0 / .08), 0 10px 22px -12px rgb(0 0 0 / .28); }
+.home > :is(.summary, .rows, .card, .notice), .envelope { box-shadow: var(--soft); }
+.home > h2 { margin: 28px 0 12px; }
+.home > .notice { margin-bottom: 12px; }
+.home > .btn { margin-top: 12px; }
+.summary { position: relative; isolation: isolate; overflow: hidden; margin-bottom: 12px; padding: 18px 20px 16px; border-radius: var(--radius); background: var(--card); }
+/* The fold, and under it one a little longer, which shows as a fine line along it */
+.summary::before, .summary::after, .envelope::before, .envelope::after { content: ""; position: absolute; inset: 0 0 auto; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.summary::before { z-index: -1; height: 72px; background: color-mix(in srgb, var(--link) 7%, var(--card)); }
+.summary::after { z-index: -2; height: 73.5px; background: color-mix(in srgb, var(--link) 14%, var(--card)); }
+.summary h1 { margin: 0; font-size: calc(17 * var(--pt)); font-weight: 600; line-height: 1.3; letter-spacing: 0; }
+/* As large as fits: --long is about how many digits wide the amount is. */
+.summary .big {
+  --fits: calc((100cqw - 40px) / (var(--long) * .6));
+  position: relative; display: block; width: fit-content; margin: 4px 0 0 -.04em; font-size: min(clamp(54px, 17vw, calc(76 * var(--pt))), var(--fits)); font-weight: 800; letter-spacing: -.045em; line-height: 1.05; white-space: nowrap;
+}
+.summary .whole { position: absolute; inset: 0; overflow: hidden; opacity: 0; font-size: .65em; } /* small enough to fit over the parts */
+.summary .cents { margin-left: .06em; font-size: .5em; font-weight: 700; letter-spacing: -.02em; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; margin-top: 12px; }
+.facts p { min-width: 0; overflow-wrap: anywhere; }
+.facts p + p { padding-left: 16px; border-left: 1px solid var(--line); }
+.facts :is(span, strong) { display: block; }
+.days { display: flex; gap: 4px; height: 8px; margin: 14px 0 6px; }
+.days i { flex: 1; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--edge); }
+.days .on { background: var(--link); box-shadow: none; }
+.days.solid { border-radius: 4px; box-shadow: inset 0 0 0 1px var(--edge); overflow: hidden; }
+.days.solid i { flex: none; }
+.from { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.from p { flex: 1 1 9rem; overflow-wrap: anywhere; }
+.from .small-btn { margin: 0; }
+.actions { display: grid; gap: 12px; }
+.actions > .btn, .actions > .quick { margin: 0 !important; }
+.actions :is(.pair, .quick) { gap: 12px; }
+.actions .quick .btn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 8px 16px; text-align: left; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .envelopes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .envelope {
-  position: relative; overflow: hidden; min-height: 148px; padding: 50px 14px 14px; border-radius: var(--radius); text-align: left;
-  background: color-mix(in srgb, var(--c) 26%, var(--card)); display: flex; flex-direction: column; justify-content: flex-end;
+  position: relative; isolation: isolate; overflow: hidden; min-height: 120px; padding: 58px 16px 14px; border-radius: var(--radius); text-align: left;
+  background: color-mix(in srgb, var(--c) 26%, var(--card)); display: flex; flex-direction: column; justify-content: flex-start;
 }
-/* The folded envelope flap */
-.envelope::before {
-  content: ""; position: absolute; inset: 0 0 auto; height: 46px;
-  background: color-mix(in srgb, var(--c) 58%, var(--card)); clip-path: polygon(0 0, 100% 0, 50% 100%);
-}
+.envelope::before { z-index: -1; height: 34px; background: color-mix(in srgb, var(--c) 52%, var(--card)); }
+.envelope::after { z-index: -2; height: 35.5px; background: color-mix(in srgb, var(--c) 85%, var(--text)); opacity: .7; }
 .envelope:active { filter: brightness(1.15); }
 .envelope:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.envelope .emoji { position: absolute; top: 5px; left: 0; right: 0; text-align: center; font-size: 20px; }
+/* The seal */
+.envelope .emoji { font-size: 16px; line-height: 1;
+  position: absolute; top: 18px; left: 50%; width: 32px; height: 32px; margin-left: -16px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--card); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--c) 75%, var(--text)), 0 2px 5px rgb(0 0 0 / .3);
+}
 .envelope .name { font-size: calc(15 * var(--pt)); font-weight: 600; overflow-wrap: anywhere; }
-.envelope .amount { font-size: calc(23 * var(--pt)); font-weight: 700; letter-spacing: -.02em; }
+.envelope .amount { font-size: calc(23 * var(--pt)); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
 .envelope .lent { font-size: calc(14 * var(--pt)); white-space: normal; }
 .pair.even { align-items: stretch; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
@@ -338,6 +375,8 @@ input[type=range] { padding: 0 !important; border: 0 !important; background: non
 .backed main > .link { display: block; margin-bottom: 10px; }
 .backed main > .field { padding: 12px 14px; border-radius: 14px; background: var(--card); }
 .backed main > .hero { padding: 16px; margin-bottom: 16px; border-radius: var(--radius); background: var(--card); }
+.backed .home > h1 { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
+.backed .actions { padding: 12px; border-radius: var(--radius); background: var(--card); }
 .backed main > .center { margin-left: auto; margin-right: auto; }
 .backed main > div > .found { padding: 4px 14px; border-radius: 14px; background: var(--card); }
 .backed main > div > :is(h2, p) { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
@@ -353,7 +392,11 @@ main, dialog { container-type: inline-size; }
   .btn, .link, .row, .envelope, .title, .sub, .tag, .num, h1, h2, p, summary { overflow-wrap: anywhere; }
   .num { white-space: normal; }
   .hero .big { font-size: min(2.7rem, 14cqw); }
-  .envelope { padding-left: 10px; padding-right: 10px; }
+  .envelope { padding-left: 12px; padding-right: 12px; }
+  .summary { padding: 16px; }
+  .summary .big { font-size: min(3rem, 17cqw, var(--fits)); }
+  .facts { grid-template-columns: 1fr; gap: 12px; }
+  .facts p + p { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .btn { padding-left: 8px; padding-right: 8px; }
   .picker { grid-template-columns: repeat(auto-fill, minmax(max(48px, 2rem), 1fr)); }
 }

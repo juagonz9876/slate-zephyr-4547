@@ -2,7 +2,7 @@
 
 import { backLink, fill, h } from './html.js';
 import { formatMoney, toInput } from './money.js';
-import { WEEKDAYS, addDays, describeSchedule, fullDate, nextPayday, shortDate, showDate } from './dates.js';
+import { WEEKDAYS, addDays, daysBetween, describeSchedule, fullDate, nextPayday, shortDate, showDate } from './dates.js';
 import { FEATURES, LEFTOVER_CHOICES, LEVELS, lockAfterField, colorPicker, dayField, resetFields, scheduleFields } from './gate.js';
 import { MAX_DIM, MODES, THEMES, lookColors } from './theme.js';
 import { TYPE, entryLabel, findEntries, matcher, moveLabel } from './search.js';
@@ -15,7 +15,7 @@ import { planNotices } from './plan-views.js';
 import { totalOnPlans } from './plans.js';
 import { lentOut, owedOn } from './tabs.js';
 import { newKept, notesOf } from './cash.js';
-import { cashMoves, checklistLink, checklistNotices, keptField, moveButton, noteText, noteTitle, placeField, placeWord, splitLine, totalButton } from './cash-views.js';
+import { cashMoves, checklistLink, checklistNotices, keptField, moveButton, noteText, noteTitle, placeField, placeWord, splitLine } from './cash-views.js';
 import { inOutButton, quickAmountRow, undoAllPart } from './in-out.js';
 import { language, t } from './text.js';
 
@@ -62,21 +62,35 @@ function entryRow(state, entry, today, { showEnvelope = true } = {}) {
   </button></li>`;
 }
 
-/** The big number on Home: what the chosen envelopes hold, and what this period has used so far. */
-function leftHero(state, today) {
+/** An amount with smaller cents. The parts are only for the eyes: VoiceOver reads the whole amount, which lies unseen over them, as one number. */
+function bigMoney(cents) {
+  const text = formatMoney(cents);
+  const [whole, rest] = [text.slice(0, -3), text.slice(-3)];
+  return h`<span class="big num ${cents < 0 ? 'bad' : ''}" style="--long:${whole.length + rest.length / 2}"><span class="whole">${text}</span><span aria-hidden="true">${whole}<span class="cents">${rest}</span></span></span>`;
+}
+
+const DAYS_SHOWN = 16; // a longer period, such as a month, gets one solid bar
+function dayBar({ start, end }, today) {
+  const [day, days] = [daysBetween(start, today) + 1, daysBetween(start, end) + 1];
+  const bar = days <= DAYS_SHOWN ? h`<div class="days" aria-hidden="true">${Array.from({ length: days }, (_, i) => h`<i class="${i < day ? 'on' : ''}"></i>`)}</div>`
+    : h`<div class="days solid" aria-hidden="true"><i class="on" style="width:${percent(day, days)}%"></i></div>`;
+  return h`${bar}<p class="muted small">${end === today ? t.homePage.lastDay(days) : t.homePage.day(day, days, showDate(end, today))}</p>`;
+}
+
+/** The card at the top of Home: what the chosen envelopes hold, what this period has used so far, and how far along it is. */
+function summaryCard(state, today) {
   const say = t.homePage;
   const { envelopes, cents } = leftToSpend(state);
   const choose = (label) => h`<button class="btn small-btn" data-act="choose-left">${label}<svg viewBox="0 0 12 8" aria-hidden="true"><path d="m1 1.5 5 5 5-5"/></svg></button>`;
-  if (!envelopes.length) return h`<h1 class="lead">${say.left}</h1><p>${say.chooseFirst}</p>${choose(say.chooseEnvelopes)}`;
+  if (!envelopes.length) return h`<section class="summary"><h1>${say.left}</h1><p>${say.chooseFirst}</p>${choose(say.chooseEnvelopes)}</section>`;
   const period = hasFeature(state, 'weekly') && budgetPeriod(state, today);
   const spent = period && summarize(state, findPurchases(state, { period }).filter((p) => envelopes.some((e) => e.id === p.envelopeId))).totalCents;
-  return h`<h1 class="lead">${period ? say.leftThis[weekOrPeriod(state)] : say.left}</h1>
-    <span class="big num ${cents < 0 ? 'bad' : ''}">${formatMoney(cents)}</span>
-    ${period ? h`<p class="muted">${fill(say.until, showDate(period.end, today), h`<span class="num">${formatMoney(spent)}</span>`)}</p>` : ''}
-    ${hasFeature(state, 'payday') ? h`<p class="muted">${say.nextPayday(showDate(nextPayday(state.settings.paySchedule, today), today))}</p>` : ''}
-    ${envelopes.length > 1 ? h`<ul class="parts">${envelopes.map((e) => h`<li><span>${e.icon} ${e.name}</span><span class="num ${e.balanceCents < 0 ? 'bad' : ''}">${formatMoney(e.balanceCents)}</span></li>`)}</ul>`
-      : h`<p class="muted">${say.from(envelopes[0].name)}</p>`}
-    ${choose(say.chooseCounts)}`;
+  const facts = [period && [say.spent, formatMoney(spent)], hasFeature(state, 'payday') && [say.nextPayday, showDate(nextPayday(state.settings.paySchedule, today), today)]].filter(Boolean);
+  return h`<section class="summary"><h1>${period ? say.leftThis[weekOrPeriod(state)] : say.left}</h1>
+    ${bigMoney(cents)}
+    ${facts.length ? h`<div class="facts">${facts.map(([name, value]) => h`<p><span class="muted small">${name}</span> <strong>${value}</strong></p>`)}</div>` : ''}
+    ${period ? dayBar(period, today) : ''}
+    <div class="from"><p class="muted small">${say.from(envelopes.map((e) => e.name).join(', '))}</p>${choose(say.chooseCounts)}</div></section>`;
 }
 
 const QUICK_SHOWN = 4;
@@ -106,8 +120,10 @@ export function home(state, today) {
   const [plansOn, onPlans] = [hasFeature(state, 'payoff'), totalOnPlans(state)];
   const owing = [lentOn && ['owed-to-me', t.owedToMe, owed ? formatMoney(owed) : t.nobodyOwes], oweOn && ['i-owe', t.debts.title, iOwe ? formatMoney(iOwe) : t.debts.nothing],
     plansOn && ['plans', t.plans.title, onPlans ? formatMoney(onPlans) : t.plans.nothing]]
-    .filter(Boolean).map(([to, name, says]) => h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="${to}"><span>${name}</span><span class="muted">${says}</span></button>`);
-  return h`
+    .filter(Boolean);
+  // With no envelopes yet, only what doesn't need one shows.
+  const others = envelopes.length ? [...owing, hasFeature(state, 'totals') && ['total', t.cash.totals]].filter(Boolean) : oweOn || plansOn ? owing : [];
+  return h`<div class="home">
     ${state.isSample ? h`<div class="notice"><strong>${say.sample}</strong> ${say.sampleAbout}
       <br><button class="link" data-act="go" data-to="settings/start-over">${say.sampleReset}</button></div>` : ''}
     ${due ? h`<div class="notice"><strong>${{
@@ -122,14 +138,13 @@ export function home(state, today) {
       ${fill(say.shortBy, h`<span class="num">${formatMoney(-e.balanceCents)}</span>`)}</div>`)}
     ${plansOn ? planNotices(state, today) : ''}
     ${hasFeature(state, 'checklist') ? checklistNotices(state) : ''}
-    <section class="hero">
-      ${envelopes.length ? h`${leftHero(state, today)}
+    ${envelopes.length ? h`${summaryCard(state, today)}
+      <section class="actions">
         <div class="pair even"><button class="btn main" data-act="purchase">${t.addPurchase}</button>
-          <button class="btn" data-act="afford">${say.afford}</button></div>${hasFeature(state, 'inout') ? inOutButton() : ''}
+          <button class="btn" data-act="afford">${say.afford}</button></div>
         ${quickButtons(state)}
-        ${owing.length > 1 ? h`<div class="pair even">${owing.slice(0, 2)}</div>${owing.slice(2)}` : owing}${hasFeature(state, 'totals') ? totalButton() : ''}` : h`<h1>${t.nav.home}</h1>${oweOn || plansOn ? owing : ''}`}
-    </section>
-    <h2 style="margin-top:8px">${say.envelopes}</h2>
+        ${hasFeature(state, 'inout') ? inOutButton() : ''}</section>` : h`<h1>${t.nav.home}</h1>`}
+    <h2>${say.envelopes}</h2>
     ${envelopes.length ? '' : h`<div class="card stack"><p>${say.whatIs}</p>
       <button class="btn main" data-act="edit-envelope">${say.addFirst}</button></div>`}
     <div class="envelopes">${envelopes.map((e) => h`
@@ -140,10 +155,12 @@ export function home(state, today) {
         ${lentOn && lentOut(state, e.id) ? h`<span class="lent num">${t.lentOut(formatMoney(lentOut(state, e.id)))}</span>` : ''}
         ${meter(e)}
       </button>`)}</div>
-    ${state.history.length ? h`<button class="btn" style="margin-top:20px" data-act="go" data-to="history">${t.searchAndHistory}</button>` : ''}
+    ${others.length ? h`<h2>${say.others}</h2><ul class="rows">${others.map(([to, name, says]) => h`<li><button class="row" data-act="go" data-to="${to}">
+      <span class="grow">${name}</span>${says ? h`<span class="muted">${says}</span>` : ''}<span class="muted" aria-hidden="true">›</span></button></li>`)}</ul>` : ''}
     ${envelopes.length ? h`<h2>${say.latest}</h2>` : ''}
     ${!envelopes.length ? '' : recent.length ? h`<ul class="rows">${recent.map((x) => entryRow(state, x, today))}</ul>`
-      : h`<div class="card muted">${say.noHistory}</div>`}`;
+      : h`<div class="card muted">${say.noHistory}</div>`}
+    ${state.history.length ? h`<button class="btn" data-act="go" data-to="history">${t.searchAndHistory}</button>` : ''}</div>`;
 }
 
 const meter = (e) => (e.targetCents ? h`

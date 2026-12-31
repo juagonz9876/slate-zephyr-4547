@@ -19,7 +19,7 @@ export const newDraft = (dir = 'in') => ({ dir, envelopeId: '', amount: '', amou
 
 const short = (cents) => formatMoney(cents).replace(/\.00$/, '');
 
-export const inOutButton = () => h`<button class="btn" style="margin-top:10px" data-act="in-out">${w.feature[0]}</button>`;
+export const inOutButton = () => h`<button class="btn" data-act="in-out">${w.feature[0]}</button>`;
 
 const direction = (dir) => h`<fieldset><legend>${w.what}</legend><div class="picks">${['in', 'out'].map((d) => h`<label class="pick center"><input type="radio" name="dir" value="${d}" ${d === dir ? h`checked` : ''}><strong>${w.dir[d]}</strong></label>`)}</div></fieldset>`;
 

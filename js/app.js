@@ -31,7 +31,7 @@ import { language, t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults, homeScreen } from './help.js';
 
-const VERSION = '1.24.0';
+const VERSION = '1.25.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -183,7 +183,11 @@ function rememberPlace() {
 let byTouch = false; // whether the last thing used was a finger or a mouse, rather than the keyboard
 const usedTouch = (touch) => { byTouch = touch; document.documentElement.classList.toggle('touch', touch); };
 addEventListener('pointerdown', () => usedTouch(true), { capture: true, passive: true });
-addEventListener('keydown', (event) => { if (/^(?:Tab|Arrow)/.test(event.key)) usedTouch(false); }, { capture: true, passive: true });
+addEventListener('keydown', (event) => { if (/^(?:Tab|Arrow)/.test(event.key)) { usedTouch(false); usedFinger(false); } }, { capture: true, passive: true });
+// The outline on a sheet's title is hidden only after a real finger. A tap made by VoiceOver has no finger's size, or no press at all, so there it stays.
+const usedFinger = (finger) => document.documentElement.classList.toggle('finger', finger);
+addEventListener('pointerdown', (event) => usedFinger(event.pointerType === 'touch' && Math.max(event.width, event.height) > 1), { capture: true, passive: true });
+addEventListener('click', (event) => { if (!event.detail) usedFinger(false); }, { capture: true, passive: true });
 
 function showGate(screen) {
   gate = screen;
@@ -576,6 +580,18 @@ async function firstBackup(newState) {
 let onSheetSubmit = null;
 let onSheetClose = null;
 
+const TYPED = 'textarea, input:not([type=radio], [type=checkbox], [type=file], [type=color], [type=date], [type=range])';
+/**
+ * Keeps the sheet above the on-screen keyboard. The phone's numbers only count while someone types in the sheet:
+ * at any other time there is no keyboard, and an old or wrong number would leave the sheet cut short. Zooming in isn't a keyboard either.
+ */
+function fitKeyboard() {
+  const at = document.activeElement;
+  const typing = window.visualViewport && sheet.open && sheet.contains(at) && at.matches(TYPED);
+  const covered = typing ? innerHeight - visualViewport.height * visualViewport.scale - visualViewport.offsetTop : 0;
+  document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(covered))}px`);
+}
+
 function openSheet(title, body, onSubmit) {
   const closing = onSheetClose;
   onSheetClose = null;
@@ -584,6 +600,7 @@ function openSheet(title, body, onSubmit) {
   sheet.innerHTML = h`<div class="head"><h2 id="sheet-title" tabindex="-1" autofocus>${title}</h2><button class="link" data-act="close">${t.forms.close}</button></div>
     <form class="stack" data-form="sheet" novalidate>${body}</form>`;
   if (!sheet.open) sheet.showModal();
+  fitKeyboard();
   sheet.scrollTop = 0;
   syncForm(sheet);
 }
@@ -1370,11 +1387,16 @@ addEventListener('touchend', (event) => {
 }, { passive: true });
 addEventListener('touchcancel', () => { swipeFrom = null; }, { passive: true });
 
-// Keep the sheet above the on-screen keyboard.
-window.visualViewport?.addEventListener('resize', () => {
-  const covered = innerHeight - visualViewport.height - visualViewport.offsetTop;
-  document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(covered))}px`);
-});
+// The on-screen keyboard changes size a moment after the place moves, and a phone doesn't always say so. So this looks right away and once more.
+let fitting = 0;
+function fitSoon() {
+  requestAnimationFrame(fitKeyboard);
+  clearTimeout(fitting);
+  fitting = setTimeout(fitKeyboard, 400);
+}
+window.visualViewport?.addEventListener('resize', fitSoon);
+for (const type of ['focusin', 'focusout', 'close']) sheet.addEventListener(type, fitSoon);
+document.addEventListener('visibilitychange', fitSoon); // back from another app, where the keyboard may have gone
 
 for (const type of ['pointerdown', 'keydown', 'input', 'scroll']) {
   addEventListener(type, () => { lockIfIdle(); lastActive = Date.now(); stayUnlocked(); }, { capture: true, passive: true });

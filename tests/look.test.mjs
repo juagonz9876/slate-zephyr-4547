@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import * as B from '../js/engine.js';
 import * as V from '../js/views.js';
 import { COLORS, newBudget } from '../js/seed.js';
@@ -28,6 +28,8 @@ function readable(look, light) {
     check(v('text'), mix(v('card'), c, 0.26));      // envelope tiles
     check(v('bad'), mix(v('card'), c, 0.26), 3);    // large bold amounts
   }
+  // The fold on Home's summary, and the fine line along it
+  for (const part of [0.07, 0.14]) for (const t of ['text', 'muted', 'bad']) check(v(t), mix(v('card'), v('link'), part));
 }
 
 const HARD = ['#000000', '#ffffff', '#808080', '#777777', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff', '#7f3f1f', '#c0ffee'];
@@ -96,4 +98,20 @@ test('photo: oversized files and other file types are refused', () => {
 test('photo: only small JPEG data is accepted from a backup', () => {
   assert.ok(isPhotoText('/9j/4AAQ'));
   for (const bad of [null, 5, '', 'iVBORw0KGgo', '/9j/"onerror=', `/9j/${'A'.repeat(MAX_BYTES * 2)}`]) assert.equal(isPhotoText(bad), false);
+});
+
+test('only typing in a sheet leaves room for the keyboard, and every sheet is the same window', () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const app = readdirSync(new URL('../js/', import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => read(`js/${f}`)).join('\n');
+  assert.equal(read('index.html').match(/<dialog/g).length, 1);
+  assert.equal(app.match(/\.showModal\(/g).length, 1);
+  assert.equal(app.match(/'--kb'/g).length, 1); // set in one place, and only while typing
+  assert.match(app, /const covered = typing \? .+ : 0;/);
+  assert.match(app, /sheet\.showModal\(\);\s+fitKeyboard\(\);/); // an old number never reaches a sheet that opens
+  assert.deepEqual(css.split('\n').filter((line) => line.includes('var(--kb)')).length, 2);
+});
+
+test("a sheet's title hides its outline only after a finger", () => {
+  assert.match(css, /\.finger #sheet-title:focus-visible/);
+  assert.doesNotMatch(css, /(?<!\.finger )#sheet-title:focus/);
 });

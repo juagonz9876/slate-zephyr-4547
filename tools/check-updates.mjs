@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { SCHEMA_VERSION } from '../js/engine.js';
-import { openBrowser, serve } from './browser.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SCHEMA_VERSION, openSaved } from '../js/engine.js';
+import { QUIET_DAY, openBrowser, serve } from './browser.mjs';
 import { releases } from './releases.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -30,7 +30,7 @@ function checkout(commit) {
 async function check({ version, state, backup, passcode }, old, port) {
   const results = [];
   const ok = (name, value) => results.push([value === true, `${version}: ${name}`, value]);
-  const page = await openBrowser(`http://localhost:${port}/`);
+  const page = await openBrowser(`http://localhost:${port}/`, { day: QUIET_DAY });
   const { run, load } = page;
   let server = await serve(old, port);
   try {
@@ -176,9 +176,53 @@ async function newPerson(port) {
   return results;
 }
 
+/** The way back: what this version saves opens in the version before it, if both have the same data version. */
+async function wayBack(before, old, port) {
+  const results = [];
+  const ok = (name, value) => results.push([value === true, `back to ${before.version}: ${name}`, value]);
+  const { openSaved: openOld, SCHEMA_VERSION: oldSchema } = await import(pathToFileURL(join(old, 'js/engine.js')));
+  if (oldSchema !== SCHEMA_VERSION) return [[true, `back to ${before.version}: not possible, because the data version changed`]];
+  for (const { version, state } of releases) {
+    const text = JSON.stringify(openSaved(JSON.stringify(state)));
+    let got;
+    try { got = JSON.stringify(openOld(text)); } catch (error) { got = String(error); }
+    ok(`the data of ${version}, saved by this version, is the same there`, got === text || got.slice(0, 200));
+  }
+  let server = await serve(root, port);
+  const page = await openBrowser(`http://localhost:${port}/`);
+  const { run, load } = page;
+  try {
+    const { state, passcode } = before;
+    const unlock = `await until(()=>q('[data-unlock]')&&!q('[data-unlock]').disabled);q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>q('#tabs button'));await w(300);if(q('#sheet').open)q('#sheet [data-act=close]').click();await w(100);`;
+    const buy = (note) => `await go('home');q('[data-act=purchase]').click();await until(()=>q('#sheet [name=amount]'));fill('#sheet',{amount:'0.01',note:'${note}'});q('#sheet form').requestSubmit();await until(()=>q('#sheet').open&&q('#sheet .pair [data-act=close]')||/^Purchase saved/.test(q('#toast').textContent));if(q('#sheet').open)q('#sheet form').requestSubmit();await until(()=>/^Purchase saved/.test(q('#toast').textContent));`;
+    const saved = `const V=await import('/js/vault.js');const all=async()=>(await V.openWithPasscode(await get('vault'),'${passcode}')).text;const shown=()=>[...document.querySelectorAll('.envelope .amount')].map(e=>e.textContent).join();`;
+    await load();
+    await run(`const V=await import('/js/vault.js');await put('vault',await V.seal(${JSON.stringify(JSON.stringify(state))},await V.createKey('${passcode}')))`);
+    await load();
+    await run(unlock);
+    await run(`${buy('Bought in this version')}await go('home')`);
+    const [text, amounts, ours] = await run(`${saved}await go('settings');const v=txt().match(/Version ([\\d.]+)/)[1];await go('home');return [await all(),shown(),v]`);
+    ok('this version saved it', ours === versionIn(root) && /Bought in this version/.test(text));
+    await run('await navigator.serviceWorker.ready');
+    await server.stop();
+    server = await serve(old, port);
+    await load();
+    await run(`await until(async()=>(await caches.keys()).join()==='budget-app-${stampIn(old)}',30000);await w(300)`);
+    await load();
+    await run(unlock);
+    const back = await run(`${saved}await go('settings');const v=txt().match(/Version ([\\d.]+)/)[1];await go('home');return [await all(),shown(),v]`);
+    ok('the older version is running', back[2] === before.version || back[2]);
+    ok('every balance is the same on screen, and the saved data is not touched', (back[1] === amounts && back[0] === text) || [amounts, back[1]]);
+    ok('it goes on working', await run(`${buy('Bought in the older one')}await go('history');return /Bought in this version/.test(txt())&&/Bought in the older one/.test(txt())`));
+    ok('no page errors', page.errors.length === 0 || page.errors);
+  } catch (error) { ok('finished', String(error.stack).slice(0, 700)); } finally { await server.stop(); await page.close(); }
+  return results;
+}
+
 const folders = releases.map((r) => checkout(r.commit));
 // Six browsers at a time. All at once overloads the computer, and then a check fails only because it waited too long.
-const jobs = [() => newPerson(8109), ...releases.map((r, i) => () => check(r, folders[i], 8110 + i))];
+const previous = releases.findLastIndex((r) => r.version !== versionIn(root));
+const jobs = [() => newPerson(8109), () => wayBack(releases[previous], folders[previous], 8108), ...releases.map((r, i) => () => check(r, folders[i], 8110 + i))];
 const done = [];
 let next = 0;
 await Promise.all(Array.from({ length: 6 }, async () => { while (next < jobs.length) { const i = next++; done[i] = await jobs[i](); } }));

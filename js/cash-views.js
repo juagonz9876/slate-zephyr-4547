@@ -48,7 +48,6 @@ export function splitLine(state, envelopeId) {
   return h`<p class="num" style="margin-top:6px"><strong>${c.split(formatMoney(hand), formatMoney(bank))}</strong></p>`;
 }
 export const moveButton = (envelopeId) => h`<button class="btn" style="margin-top:10px" data-act="cash-move" data-id="${envelopeId}">${c.move}</button>`;
-export const totalButton = () => h`<button class="btn split" style="margin-top:10px" data-act="go" data-to="total"><span>${c.totals}</span><span aria-hidden="true">›</span></button>`;
 
 const moveName = (m) => (m.kind === 'move' ? c.kinds.move[m.cents > 0 ? 'hand' : 'bank'] : c.kinds[m.kind]);
 
