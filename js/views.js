@@ -42,7 +42,7 @@ export const icon = (env) => h`<span class="icon" style="--c:${env.color}" aria-
 const entryIcon = (env, entry) => (['deposit', 'payday'].includes(entry.type)
   ? h`<span class="icon plus" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>` : icon(env));
 
-function entryRow(state, entry, today, { showEnvelope = true } = {}) {
+function entryRow(state, entry, today, { showEnvelope = true, showDay = true } = {}) {
   const env = getEnvelope(state, entry.envelopeId);
   const category = state.categories.find((c) => c.id === entry.categoryId);
   const label = entryLabel(state, entry);
@@ -53,7 +53,7 @@ function entryRow(state, entry, today, { showEnvelope = true } = {}) {
     ${entryIcon(env, entry)}
     <span class="grow">
       <span class="title">${title}</span>
-      <span class="sub">${[showDate(entry.date, today), ...facts].join(' · ')}
+      <span class="sub">${[...(showDay ? [showDate(entry.date, today)] : []), ...facts].join(' · ')}
         ${entry.voided ? h`<span class="tag">${t.deleted}</span>` : entry.edited ? h`<span class="tag">${t.edited}</span>` : ''}
         ${entry.sample ? h`<span class="tag">${t.sample}</span>` : ''}
         ${entry.shortfallCents && !entry.edited ? h`<span class="bad">${t.rowShort(formatMoney(entry.shortfallCents))}</span>` : ''}</span>
@@ -333,25 +333,27 @@ export function spending(state, filter, today) {
   }
   const env = state.settings.spendingEnvelopeId && getEnvelope(state, state.settings.spendingEnvelopeId);
   const moved = hasFeature(state, 'reset') && lastLeftover(state, today);
-  return h`<h1>${t.nav.spending}</h1>
-    ${env ? h`<div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:12px">${icon(env)}
-      <span class="grow">${env.name}</span><strong class="num ${env.balanceCents < 0 ? 'bad' : ''}" style="font-size:calc(22 * var(--pt))">${formatMoney(env.balanceCents)}</strong></div>` : ''}
-    ${hasFeature(state, 'weekly') ? h`<div class="card" style="margin-bottom:12px"><span class="muted small">${say.thisBudget[weekOrPeriod(state)]}</span><br>
-      <strong>${range(budgetPeriod(state, today))}</strong></div>` : ''}
-    <button class="btn main" data-act="purchase">${t.addPurchase}</button>
-    ${quickButtons(state)}
-    ${moved ? h`<div class="card" style="display:flex;align-items:center;gap:12px;margin-top:12px"><span class="grow">${say.moved(formatMoney(moved.amountCents), getEnvelope(state, moved.envelopeId).name)}</span>
-      <button class="link" data-act="undo-leftover" data-id="${moved.groupId}">${t.undo}</button></div>` : ''}
-    <div class="card stack" style="margin-top:20px">
-      ${hasFeature(state, 'weekly') ? h`<label class="field"><span>${say.budget[weekOrPeriod(state)]}</span><select data-filter="period">
+  const { total, kinds, results } = spendingParts(state, filter, today);
+  return h`<div class="spend">
+    <section class="summary"><h1>${say.total}</h1>
+      <div id="spending-total">${total}</div>
+      ${hasFeature(state, 'weekly') ? h`<label class="when"><span class="offscreen">${say.budget[weekOrPeriod(state)]}</span><select data-filter="period">
         ${periodChoices(state, today).map((p) => option(p.start, p.label, filter.period))}
         ${option('', say.all[weekOrPeriod(state)], filter.period || '')}</select></label>` : ''}
-      ${envelopeFilter(state, 'envelopeId', filter.envelopeId, 'purchase')}
-      <label class="field"><span>${t.forms.category}</span><select data-filter="categoryId"><option value="">${say.allCategories}</option>
-        ${state.categories.map((c) => h`<option value="${c.id}" ${filter.categoryId === c.id ? h`selected` : ''}>${c.name}</option>`)}</select></label>
+      <div id="spending-kinds">${kinds}</div>
+      ${env ? h`<div class="main-envelope">${icon(env)}<span class="grow">${env.name}</span><strong class="num ${env.balanceCents < 0 ? 'bad' : ''}">${formatMoney(env.balanceCents)}</strong></div>` : ''}</section>
+    <section class="actions"><button class="btn main" data-act="purchase">${t.addPurchase}</button>
+      ${quickButtons(state)}</section>
+    ${moved ? h`<div class="card moved"><span class="grow">${say.moved(formatMoney(moved.amountCents), getEnvelope(state, moved.envelopeId).name)}</span>
+      <button class="link" data-act="undo-leftover" data-id="${moved.groupId}">${t.undo}</button></div>` : ''}
+    <h2>${say.purchases}</h2>
+    <div class="card stack find">
       <label class="field"><span>${say.search}</span><input type="search" data-filter="search" placeholder="${say.hint}" value="${filter.search}" enterkeyhint="search"></label>
+      <div class="menus">${envelopeFilter(state, 'envelopeId', filter.envelopeId, 'purchase')}
+        <label class="field"><span>${t.forms.category}</span><select data-filter="categoryId"><option value="">${say.allCategories}</option>
+        ${state.categories.map((c) => h`<option value="${c.id}" ${filter.categoryId === c.id ? h`selected` : ''}>${c.name}</option>`)}</select></label></div>
     </div>
-    <div id="spending-results">${spendingResults(state, filter, today)}</div>`;
+    <div id="spending-results">${results}</div></div>`;
 }
 
 const spendingFrom = (state) => h`<label class="field"><span>${t.envelopesPage.main}</span><select data-setting="spendingEnvelopeId">
@@ -361,20 +363,45 @@ const spendingFrom = (state) => h`<label class="field"><span>${t.envelopesPage.m
 
 const PURCHASES_SHOWN = 200;
 
-export function spendingResults(state, filter, today) {
-  const say = t.spendingPage;
+const KINDS_SHOWN = 5; // lines. With more, the largest categories in four lines and one for the rest, so "Add purchase" stays on the first screen
+const linesOf = ({ category }) => Math.ceil(category.name.length / 20); // a long name takes more than one
+const kindRow = ({ category, cents }) => h`<li><span class="dot" style="--c:${category.color}"></span><span class="name">${category.name}</span><i aria-hidden="true"></i><strong class="num">${formatMoney(cents)}</strong></li>`;
+function spendingKinds(byCategory) {
+  if (!byCategory.length) return '';
+  const lines = byCategory.map((_, i) => byCategory.slice(0, i + 1).reduce((sum, x) => sum + linesOf(x), 0));
+  const top = lines.at(-1) > KINDS_SHOWN ? byCategory.filter((_, i) => !i || lines[i] < KINDS_SHOWN) : byCategory;
+  const rest = byCategory.slice(top.length);
+  return h`<div class="stripe" style="--n:${byCategory.length}" aria-hidden="true">${byCategory.map(({ category, cents }) => h`<i style="--c:${category.color};flex-grow:${cents}"></i>`)}</div>
+    <ul class="kinds">${top.map(kindRow)}</ul>
+    ${rest.length ? h`<details class="more"><summary>${t.spendingPage.more(rest.length)} <span class="num">${formatMoney(rest.reduce((sum, x) => sum + x.cents, 0))}</span></summary><ul class="kinds">${rest.map(kindRow)}</ul></details>` : ''}`;
+}
+
+/** Purchases under the day they were made, newest first. A day is always shown whole, so its total is the sum of what is listed under it. */
+function purchasesByDay(state, found, today) {
+  const days = [];
+  for (const x of found) {
+    if (days.at(-1)?.date !== x.date) {
+      if (days.reduce((n, day) => n + day.list.length, 0) >= PURCHASES_SHOWN) break;
+      days.push({ date: x.date, list: [] });
+    }
+    days.at(-1).list.push(x);
+  }
+  const shown = days.reduce((n, day) => n + day.list.length, 0);
+  return h`<ul class="rows">${days.map(({ date, list }) => h`<li class="day"><h3>${showDate(date, today)}</h3><span class="num">${formatMoney(list.reduce((sum, x) => sum - x.amountCents, 0))}</span></li>
+    ${list.map((x) => entryRow(state, x, today, { showDay: false }))}`)}</ul>
+    ${found.length > shown ? h`<p class="muted small center" style="margin-top:10px">${t.spendingPage.newest(shown)}</p>` : ''}`;
+}
+
+/** The parts of Spending that follow the filters. They are always made together, from the same purchases, so they can't disagree. */
+export function spendingParts(state, filter, today) {
   const period = filter.period ? budgetPeriod(state, filter.period) : null;
   const found = findPurchases(state, { ...filter, period }).filter(matcher(state, filter.search, today));
   const { totalCents, byCategory } = summarize(state, found);
-  return h`<h2>${period ? say.summaryFor(range(period)) : say.summary}</h2>
-    <div class="card"><span class="muted">${say.total}</span>
-      <div class="num" style="font-size:calc(30 * var(--pt));font-weight:700">${formatMoney(totalCents)}</div>
-      ${byCategory.map(({ category, cents }) => h`<div class="bar"><div><span>${category.name}</span><span class="num">${formatMoney(cents)}</span></div>
-        <div class="meter" style="--c:${category.color}"><i style="width:${percent(cents, totalCents)}%"></i></div></div>`)}</div>
-    <h2>${say.purchases}</h2>
-    ${found.length ? h`<ul class="rows">${found.slice(0, PURCHASES_SHOWN).map((x) => entryRow(state, x, today))}</ul>
-      ${found.length > PURCHASES_SHOWN ? h`<p class="muted small center" style="margin-top:10px">${say.newest(PURCHASES_SHOWN)}</p>` : ''}`
-      : h`<div class="card muted">${say.nothing}</div>`}`;
+  return {
+    total: bigMoney(totalCents),
+    kinds: h`${period ? h`<p class="range muted small">${range(period)}</p>` : ''}${spendingKinds(byCategory)}`,
+    results: found.length ? purchasesByDay(state, found, today) : h`<div class="card muted">${t.spendingPage.nothing}</div>`,
+  };
 }
 
 // ---------- Settings ----------

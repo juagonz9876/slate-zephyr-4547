@@ -874,7 +874,6 @@ export const TEXT = {
 
     spendingPage: {
       addFirst: 'Add an envelope first. Your purchases will come out of it.',
-      thisBudget: { week: 'This budget week', period: 'This budget period' },
       moved: (amount, envelope) => `Weekly leftover: ${amount} moved to ${envelope}`,
       budget: { week: 'Budget week', period: 'Budget period' },
       all: { week: 'All weeks', period: 'All periods' },
@@ -883,9 +882,8 @@ export const TEXT = {
       allCategories: 'All categories',
       search: 'Search purchases',
       hint: 'protein bar, 6.49 or Dec 18',
-      summary: 'Summary',
-      summaryFor: (dates) => `Summary, ${dates}`,
       total: 'Total spent',
+      more: (count) => `${count} more`,
       purchases: 'Purchases',
       newest: (count) => `Showing the newest ${count}. Search to see others.`,
       nothing: 'No purchases match. Try clearing the filters.',
@@ -1640,6 +1638,7 @@ export const TEXT = {
       open: (version) => `Version ${version} · What’s new`,
       version: (version) => `Version ${version}`,
       versions: [
+        ['1.26.0', ['A clearer Spending: your total at the top, and your purchases by day.']],
         ['1.25.0', ['A clearer Home: a summary at the top, and your envelopes easier to reach.']],
         ['1.24.0', ['Easier to see, tap and use with VoiceOver or a keyboard.']],
         ['1.23.0', ['Read about privacy, backups and responsibility in Help, under Legal.']],

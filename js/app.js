@@ -31,7 +31,7 @@ import { language, t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults, homeScreen } from './help.js';
 
-const VERSION = '1.25.0';
+const VERSION = '1.26.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -1199,7 +1199,11 @@ document.addEventListener('input', (event) => {
   if (key) {
     filter[key] = event.target.value;
     if (key.startsWith('history')) $('#history-results').innerHTML = V.historyResults(state, filter, today, limit);
-    else $('#spending-results').innerHTML = V.spendingResults(state, filter, today);
+    else {
+      const open = $('#spending-kinds details')?.open;
+      for (const [part, html] of Object.entries(V.spendingParts(state, filter, today))) $(`#spending-${part}`).innerHTML = html;
+      if (open && $('#spending-kinds details')) $('#spending-kinds details').open = true;
+    }
   }
 });
 

@@ -2,10 +2,12 @@
 // It makes the same taps in 1.15.0 and in this folder, in a real browser, and compares every screen, question, tap count and the saved data.
 // The same for 1.18.0, also comparing the HTML: with its saved data, on every page with every optional feature on, and on every page with all of them off.
 // A third run with the switch on shows how many taps the warning adds.
-// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, since 1.22.0 with 1.21.0, since 1.23.0 with 1.22.0, since 1.24.0 with 1.23.0, and since 1.25.0 with 1.24.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
+// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, since 1.22.0 with 1.21.0, since 1.23.0 with 1.22.0, since 1.24.0 with 1.23.0, since 1.25.0 with 1.24.0, and since 1.26.0 with 1.25.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
 // Home has a new layout since 1.25.0. There every amount, date, name, button and message is compared instead of the layout, and its messages, buttons for quick purchases, envelopes and history have to have the same HTML. Every other screen is compared as before.
+// Spending has a new layout since 1.26.0, and is compared the same way. With 1.25.0, Home has to have the same HTML again.
+// The part "spending" draws Spending in 1.25.0 and here for the saved data of every version, with every filter, in both languages, and checks that its totals agree with its list.
 // The part "home" draws Home in 1.24.0 and here for the saved data of every version, with everything on and off, in both languages.
-// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, the same four for 1.20.0, 1.21.0, 1.22.0, 1.23.0 and 1.24.0, or home)
+// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, the same four for 1.20.0, 1.21.0, 1.22.0, 1.23.0, 1.24.0 and 1.25.0, or home, or spending)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,9 +17,9 @@ import { openSaved } from '../js/engine.js';
 import { TEXT } from '../js/text.js';
 import { openBrowser, serve } from './browser.mjs';
 import { releases } from './releases.mjs';
-import { END, FORMS, HOME, WATCH, LOCKED, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
+import { END, FORMS, HOME, SPENDING, WATCH, LOCKED, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
 
-const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup', '1.22.0', '1.22.0-forms', '1.22.0-settings', '1.22.0-setup', '1.23.0', '1.23.0-forms', '1.23.0-settings', '1.23.0-setup', '1.24.0', '1.24.0-forms', '1.24.0-settings', '1.24.0-setup', 'home'];
+const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup', '1.22.0', '1.22.0-forms', '1.22.0-settings', '1.22.0-setup', '1.23.0', '1.23.0-forms', '1.23.0-settings', '1.23.0-setup', '1.24.0', '1.24.0-forms', '1.24.0-settings', '1.24.0-setup', '1.25.0', '1.25.0-forms', '1.25.0-settings', '1.25.0-setup', 'home', 'spending'];
 const only = process.argv[2];
 if (only && !PARTS.includes(only)) throw new Error(`Choose one of ${PARTS.join(', ')}`);
 const wanted = (part) => !only || only === part;
@@ -68,7 +70,7 @@ const withoutNames = (html) => {
 };
 
 /** Opens the app with this data, or as on a new phone when there is none, and takes the steps. */
-async function run(folder, data, port, steps = STEPS, strip = true, names = true) {
+async function run(folder, data, port, steps = STEPS, strip = true, names = true, sameHome = false) {
   const server = await serve(folder, port);
   const page = await openBrowser(`http://localhost:${port}/`);
   try {
@@ -76,11 +78,11 @@ async function run(folder, data, port, steps = STEPS, strip = true, names = true
     if (data) await page.run(`const V=await import('/js/vault.js');await put('vault',await V.seal(${JSON.stringify(JSON.stringify(data))},await V.createKey('${passcode}')))`);
     await page.load();
     const opened = data && await page.run(`${WATCH}await until(()=>q('[data-unlock]')&&!q('[data-unlock]').disabled);q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>q('#tabs button'));await w(400);await until(saved,30000);await w(200);const seen=['opening',q('#sheet').open?q('#sheet').innerText:'',q('#toast').textContent,''];if(q('#sheet').open)q('#sheet [data-act=close]').click();await w(100);return seen`);
-    const result = await page.run(known(steps, { passcode, backup: releases.find((r) => r.version === '1.20.0').backup }));
+    const result = await page.run(`window.sameHome=${sameHome};` + known(steps, { passcode, backup: releases.find((r) => r.version === '1.20.0').backup }));
     if (page.errors.length) throw new Error(page.errors.join('\n'));
     if (opened) result.log.unshift(opened);
     result.html = result.html.map((x) => x.map((part) => (folder === root && names ? withoutNames(part) : part).replace(/<h1([^>]*?) tabindex="-1"/g, '<h1$1'))); // the title takes the keyboard's place since 1.24.0
-    // On Home the facts take the place of the page, in both versions.
+    // On Home and Spending the facts take the place of the page, in both versions.
     result.html.forEach((x, i) => { const [facts, same] = x.splice(4); if (facts) { result.log[i + (opened ? 1 : 0)][3] = facts; x[2] = facts + same; } });
     if (folder === root && strip) Object.assign(result, { log: result.log.map((x) => x.map(withoutLanguage)), html: result.html.map((x) => x.map(withoutLanguage)) });
     return result;
@@ -179,12 +181,41 @@ if (wanted('home')) {
   }
 }
 
-// ---------- Every word the same as in 1.19.0 to 1.24.0 ----------
+// ---------- Spending, for the data of every version and every filter ----------
+
+if (wanted('spending')) {
+  const folder = unpack(releases.find((r) => r.version === '1.25.0').commit);
+  const states = releases.map((r) => [r.version, openSaved(JSON.stringify(r.state))]).concat([['no optional features', plainBudget()]]);
+  const draw = `${HOME}${SPENDING}const B=await import('/js/engine.js'),V=await import('/js/views.js'),out=[],all=Object.keys((await import('/js/gate.js')).FEATURES).filter(f=>f!=='cushion');
+    for(const [version,saved] of ${JSON.stringify(states)})for(const mode of ['as saved','all on','all off','many categories'])for(const day of ['2026-12-20','2027-01-08']){
+      const s=structuredClone(saved);if(mode!=='as saved')for(const f of all)s.settings.features[f]=mode!=='all off';
+      if(mode==='many categories')for(let i=0;i<9;i++){s.categories.push({...s.categories[0],id:'cat-new'+i,name:'Made up '+i});const {id}=B.addPurchase(s,{envelopeId:B.activeEnvelopes(s)[0].id,amountCents:101+i*7,date:'2026-12-'+(12+i%5),note:'Thing '+i,categoryId:'cat-new'+i,today:'2026-12-31'});if(i===4)B.voidEntry(s,id);if(i===5)B.editEntry(s,id,{amountCents:999,date:'2026-12-13',note:'Changed',categoryId:'cat-new5',today:'2026-12-31'})}
+      const first=document.createElement('div');first.innerHTML=String(V.spending(s,{period:'',envelopeId:'',categoryId:'',search:''},day));const values=(k)=>[...first.querySelector('[data-filter='+k+']')?.options??[{value:''}]].map(o=>o.value);
+      const filters=[];for(const period of values('period'))for(const envelopeId of values('envelopeId'))for(const categoryId of values('categoryId').slice(0,8))filters.push({period,envelopeId,categoryId,search:''});for(const search of ['coffee','12','Dec 14','14 dic','zzz'])filters.push({period:'',envelopeId:'',categoryId:'',search});
+      for(const filter of filters){const root=document.createElement('div');root.innerHTML=String(V.spending(s,filter,day));const h=spendingOf(root);out.push([version+', '+mode+', '+day+', '+JSON.stringify(filter),h.facts,h.rest,h.parts.replace(/data-id="[^"]+"/g,'')])}}
+    return out.map(([name,...x])=>[name,x[0],x[1],x[2].length,Array.from(x[2]).reduce((n,c)=>(n*31+c.charCodeAt(0))|0,7)])`;
+  for (const language of ['en', 'es']) {
+    const [then, now] = await Promise.all([folder, root].map(async (where, i) => {
+      const server = await serve(where, port + i);
+      const page = await openBrowser(`http://localhost:${port + i}/`);
+      try { await page.load(); await page.run(`await put('language','${language}')`); await page.load(); return await page.run(draw); } finally { await page.close(); await server.stop(); }
+    }));
+    const wrong = then.filter((x, i) => JSON.stringify(x) !== JSON.stringify(now[i]));
+    ok(`${language}: ${then.length} views of Spending, with the data of ${states.length - 1} versions and every filter, have the same amounts, dates, names, buttons and purchases as in 1.25.0`, then.length > 5000 && then.length === now.length && !wrong.length);
+    if (wrong.length) { const x = wrong[0]; const y = now[then.indexOf(x)]; console.log(wrong.length, x[0], gap(JSON.stringify(x), JSON.stringify(y))); }
+    const facts = now.map((x) => JSON.parse(x[1]));
+    ok(`${language}: the total, the categories, each day and the list agree every time, and all of the page was understood`, facts.every((f) => !f.wrong.length) && now.every((x) => !x[2]) && facts.some((f) => f.kinds.length > 5) && facts.some((f) => f.nothing) && facts.some((f) => f.moved) && facts.some((f) => f.week));
+    if (process.env.SHOW) console.log(['kinds', 'nothing', 'moved', 'week'].map((k) => [k, facts.filter((f) => (k === 'kinds' ? f.kinds.length > 5 : f[k])).length]));
+    const odd = facts.findIndex((f, i) => f.wrong.length || now[i][2]); if (odd >= 0) console.log(now[odd][0], facts[odd].wrong, now[odd][2]);
+  }
+}
+
+// ---------- Every word the same as in 1.19.0 to 1.25.0 ----------
 
 /** The last welcome screen was changed on purpose in 1.23.0. Exactly that text is put back before comparing, so any other difference still fails. */
 const oldWelcome = (text) => text.replaceAll(TEXT.en.welcome.screens[3][1], 'No accounts, no sign-up, no one watching. Your numbers are stored on this phone. Save a backup now and then, because nobody else can recover them for you.');
 
-for (const part of PARTS.slice(2, -1).filter(wanted)) {
+for (const part of PARTS.slice(2, -2).filter(wanted)) {
   const [version, piece = ''] = part.split('-');
   const { commit: then, state: data, passcode: pass, backup } = releases.find((r) => r.version === version);
   data.settings.reset.handledWeek = '2026-12-04';
@@ -200,10 +231,10 @@ for (const part of PARTS.slice(2, -1).filter(wanted)) {
   }[piece];
   const folder = unpack(then);
   for (const [i, [what, start, steps]] of runs.entries()) {
-    const [a, b] = await Promise.all([run(folder, start, port + 5, steps), run(root, start, port + 6, steps, !['1.21.0', '1.22.0', '1.23.0', '1.24.0'].includes(version), version !== '1.24.0')]); // these have the ways to choose a language too, so nothing is taken out
+    const [a, b] = await Promise.all([run(folder, start, port + 5, steps, true, true, version === '1.25.0'), run(root, start, port + 6, steps, !['1.21.0', '1.22.0', '1.23.0', '1.24.0', '1.25.0'].includes(version), !['1.24.0', '1.25.0'].includes(version), version === '1.25.0')]); // these have the ways to choose a language too, so nothing is taken out
     ok(`${version}, ${what}: every step could be taken`, !b.missed?.length);
     if (b.missed?.length) console.log(b.missed);
-    const same = (x) => sameIds(['1.23.0', '1.24.0'].includes(version) ? JSON.stringify(x ?? null) : oldWelcome(JSON.stringify(x ?? null))).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
+    const same = (x) => sameIds(['1.23.0', '1.24.0', '1.25.0'].includes(version) ? JSON.stringify(x ?? null) : oldWelcome(JSON.stringify(x ?? null))).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
     const first = a.log.findIndex((x, n) => same(x) !== same(b.log[n]));
     ok(`${version}, ${what}: all ${a.log.length} screens, questions and messages are the same`, first < 0 && a.log.length === b.log.length);
     if (first >= 0) console.log(a.log[first][0], gap(same(a.log[first]), same(b.log[first])));

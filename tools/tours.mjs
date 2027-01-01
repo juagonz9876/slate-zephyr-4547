@@ -25,15 +25,42 @@ export const HOME = `const homeOf=(root)=>{
   const left=root.cloneNode(true);all('h1,h2,.big,.hero>p,.parts,.facts,.summary>p,.from p,button,.notice,.envelopes,.card',left).forEach(e=>e.remove());
   const rows=all('.rows').filter(e=>e.querySelector('[data-act=entry]')).map(e=>e.innerHTML);
   return {facts:JSON.stringify(f),parts:[...all('.notice').map(e=>e.outerHTML),...all('.quick,.envelopes').map(e=>e.innerHTML),...rows].join('\\n'),rest:clean(left.textContent)}};`;
+/**
+ * The same for Spending, from its old layout (up to 1.25.0) or its new one (since 1.26.0). In the new one the day is in a heading, so it is put back on each purchase: after that the rows have to be the same letter for letter.
+ * `wrong` says where the parts of the page disagree: every total has to be the sum of what is under it. `factsOf` reads whichever of the two pages is shown.
+ */
+export const SPENDING = `const spendingOf=(root)=>{
+  const all=(s,e=root)=>[...e.querySelectorAll(s)],clean=(x)=>x.replace(/\\s+/g,' ').trim(),say=(e)=>e?clean(e.textContent):null,bad=(e)=>!!e?.classList.contains('bad'),cents=(x)=>Math.round(Number(x.replace(/[$,]/g,'').replace('−','-'))*100),sum=(list)=>list.reduce((n,x)=>n+x,0);
+  const f={wrong:[]},now=root.querySelector('.spend'),left=root.cloneNode(true),one=(e)=>e?[say(e.querySelector('.icon')),e.querySelector('.icon')?.getAttribute('style'),say(e.querySelector('.grow')),say(e.querySelector('strong')),bad(e.querySelector('strong'))]:null;
+  const menu=root.querySelector('[data-filter=period]'),results=root.querySelector('#spending-results'),card=(e)=>[say(e.querySelector('span')),e.querySelector('.num')?.textContent];
+  f.filters=all('[data-filter]').map(e=>[e.dataset.filter,say(e.closest('label').querySelector('span')),e.placeholder??'',e.value,[...e.options??[]].map(o=>[o.value,say(o)])]).sort();
+  f.buttons=all('button:not([data-act=entry])').map(e=>JSON.stringify([{...e.dataset},say(e)])).sort();f.moved=say(root.querySelector('[data-act=undo-leftover]')?.closest('.card').querySelector('.grow'));
+  f.newest=say(results.querySelector('p.center'));f.nothing=say(results.querySelector('.card.muted'));let rows;
+  if(now){const [read,seen]=[...root.querySelector('.big').children].map(say);f.total=read===seen?read:[read,seen];f.label=say(root.querySelector('h1'));f.main=one(root.querySelector('.main-envelope'));
+    f.week=menu?say(menu.options[0]).match(/\\((.*)\\)$/)[1]:null;f.period=say(root.querySelector('.range'));
+    f.kinds=all('.kinds li').map(e=>[say(e.querySelector('.name')),say(e.querySelector('.num')),e.querySelector('.dot').getAttribute('style')]);
+    const more=root.querySelector('.summary .more');if(more){const under=all('li .num',more).map(e=>cents(say(e))),head=say(more.querySelector('summary'));if(head.match(/^\\d+/)?.[0]!==String(under.length)||cents(say(more.querySelector('summary .num')))!==sum(under))f.wrong.push('more: '+head)}
+    if(all('.stripe i').map(e=>e.getAttribute('style').split(';')[0]).join()!==f.kinds.map(x=>x[2]).join())f.wrong.push('stripe');
+    let day=null,listed=0;const days=[],copy=results.cloneNode(true);for(const e of all('.rows>li',copy)){if(e.matches('.day')){day={name:say(e.querySelector('h3')),total:cents(say(e.querySelector('.num'))),sum:0,n:0};days.push(day);e.remove();continue}
+      if(!day){f.wrong.push('no day');break}day.n++;listed++;day.sum-=cents(say(e.querySelector('.row>.num')));const text=e.querySelector('.sub').firstChild;text.data=day.name+(text.data.trim()?' · ':'')+text.data}
+    for(const d of days)if(!d.n||d.sum!==d.total)f.wrong.push(d.name+': '+d.total+' but '+d.sum);if(new Set(days.map(d=>d.name)).size!==days.length)f.wrong.push('a day twice');
+    if(!f.newest&&sum(days.map(d=>d.total))!==cents(read))f.wrong.push('days and total');rows=copy;
+    f.headings=all('h2').map(say);left.querySelectorAll('.summary,.kinds,.day,.offscreen').forEach(e=>e.remove());
+  }else{const cards=[...root.children].filter(e=>e.matches('.card')),box=results.querySelector('.card');f.total=say(box.querySelector('.num'));f.label=say(box.querySelector('span'));f.main=one(cards.find(e=>e.querySelector('.icon')));f.week=say(cards.find(e=>e.querySelector('br'))?.querySelector('strong'));
+    f.period=say(results.querySelector('h2')).split(', ').slice(1).join(', ')||null;f.kinds=all('.bar').map(e=>[...all('div:first-child>span',e).map(say),e.querySelector('.meter').getAttribute('style')]);rows=results;f.headings=all('h2').slice(1).map(say)}
+  if(sum(f.kinds.map(x=>cents(x[1])))!==cents(String(f.total)))f.wrong.push('categories and total');
+  left.querySelectorAll('h1,h2,button,.card,.bar,.rows,p.center').forEach(e=>e.remove());
+  return {facts:JSON.stringify(f),parts:[...all('.quick').map(e=>e.innerHTML),...all('.rows>li',rows).map(e=>e.outerHTML)].join('\\n'),rest:clean(left.textContent)}};
+const factsOf=(root,sameHome)=>root.querySelector('.envelopes')?sameHome?null:homeOf(root):root.querySelector('#spending-results')?spendingOf(root):null;`;
 /** A screen is only looked at once every save has finished, from its encryption until the database closes. A computer's disk can pause for seconds, and then the screen from before the tap would still show. */
 export const WATCH = `let saving=0,last=-1e9;const begin=()=>{let open=true;saving++;return()=>{if(open){open=false;saving--;last=performance.now()}}},saved=()=>!saving&&performance.now()-last>100;
 const seal=crypto.subtle.encrypt.bind(crypto.subtle);Object.defineProperty(crypto.subtle,'encrypt',{configurable:true,value:async(...x)=>{const end=begin();try{return await seal(...x)}finally{end()}}});
 const openDb=IDBFactory.prototype.open;IDBFactory.prototype.open=function(...x){const end=begin(),r=openDb.apply(this,x);r.addEventListener('error',end);r.addEventListener('success',()=>{const db=r.result,close=db.close.bind(db);db.close=()=>{close();end()}});return r};
 `;
-export const TOOLS = `${HOME}const log=[],html=[],taps={};let step='';
+export const TOOLS = `${HOME}${SPENDING}const log=[],html=[],taps={};let step='';
   const settle=async()=>{await w(120);await until(()=>!q('#sheet form')?.dataset.busy);await w(120)};
   ${WATCH}
-  const see=async()=>{await until(saved,30000);log.push([step,q('#sheet').open?q('#sheet').innerText:'',message,q('#main').innerText]);const home=q('#main .envelopes')?homeOf(q('#main')):null;html.push([step,q('#sheet').innerHTML,q('#main').innerHTML,q('#tabs').innerHTML,home?home.facts+home.rest:'',home?home.parts:''])};
+  const see=async()=>{await until(saved,30000);log.push([step,q('#sheet').open?q('#sheet').innerText:'',message,q('#main').innerText]);const home=factsOf(q('#main'),window.sameHome);html.push([step,q('#sheet').innerHTML,q('#main').innerHTML,q('#tabs').innerHTML,home?home.facts+home.rest:'',home?home.parts:''])};
   const tap=async(s)=>{const el=typeof s==='function'?s():q(s);if(!el)throw new Error(step+': nothing to tap at '+s);taps[step]=(taps[step]??0)+1;const n=said;el.click();await settle();
     if(s===yes||/act=(undo|quick|bring-back)\\]/.test(s))await until(()=>said>n||asks()||s===yes&&q('#sheet').open);await see()};
   const yes='#sheet form button.main,#sheet form button.danger',asks=()=>q('#sheet').open&&q('#sheet .pair [data-act=close]');

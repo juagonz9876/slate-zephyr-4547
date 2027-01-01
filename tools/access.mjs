@@ -3,7 +3,7 @@ import { ES } from '../js/text-es.js';
 import { TEXT } from '../js/text.js';
 import { openBrowser } from './browser.mjs';
 import { releases } from './releases.mjs';
-import { HOME } from './tours.mjs';
+import { HOME, SPENDING } from './tours.mjs';
 
 export const { state: data, passcode, backup, version } = releases.at(-1);
 data.settings.reset.handledWeek = '2026-12-04'; // so there is leftover money to move
@@ -17,7 +17,7 @@ export const pages = ['home', 'payday', 'spending', 'history', 'owed-to-me', 'i-
 export const kinds = pages.filter((p, i) => pages.findIndex((x) => x.split('/')[0] === p.split('/')[0] && !/^(settings|help)\//.test(p)) === i || p.startsWith('settings/') || ['help/purchase', 'help/legal'].includes(p));
 
 /** Puts `window.A` in the page. Every measuring function returns plain lists. */
-const MEASURE = `${HOME}window.A=(()=>{
+const MEASURE = `${HOME}${SPENDING}window.A=(()=>{
   const cv=document.createElement('canvas').getContext('2d',{willReadFrequently:true}),known=new Map();
   const rgba=(c)=>{if(!known.has(c)){cv.clearRect(0,0,1,1);cv.fillStyle='#000';cv.fillStyle=c;cv.fillRect(0,0,1,1);const d=cv.getImageData(0,0,1,1).data;known.set(c,[d[0],d[1],d[2],d[3]/255])}return known.get(c)};
   const over=(f,b,a=f[3])=>[0,1,2].map(i=>f[i]*a+b[i]*(1-a)).concat(1);
@@ -60,8 +60,8 @@ const MEASURE = `${HOME}window.A=(()=>{
     const text=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let last=null;for(let x=text.nextNode();x;x=text.nextNode()){const p=x.parentElement;if(!x.data.trim()||!vis(p)||p.closest('[aria-hidden=true],option,textarea')||p.closest('.story .btn.main'))continue;
       const g=document.createRange();g.selectNodeContents(x);const b=g.getBoundingClientRect();if(last&&b.bottom<=last.top+2&&b.left<=last.left+2)bad.push('“'+short(x.data.trim())+'” is read after “'+last.text+'”, which is lower');last={top:b.top,left:b.left,text:short(x.data.trim())}}
     return bad};
-  // Where everything is and how it looks, to compare with an older version. Home has a new layout since 1.25.0, so there it is what it says.
-  const picture=()=>{if(!q('#sheet').open&&q('#main .envelopes')){const {facts,rest}=homeOf(q('#main'));return [{what:facts+rest,at:'',look:''}]}const list=[],root=q('#sheet').open?q('#sheet'):q('#main');for(const e of [...root.querySelectorAll('*'),...document.querySelectorAll('#tabs *')]){if(!vis(e)||e.closest('svg')&&e.tagName!=='svg'||e.matches('span[aria-hidden]')&&e.textContent==='‹ ')continue;const r=e.getBoundingClientRect(),g=getComputedStyle(e);
+  // Where everything is and how it looks, to compare with an older version. Spending has a new layout since 1.26.0, and Home since 1.25.0, so there it is what it says. Home is compared in full with 1.25.0.
+  const picture=(sameHome)=>{const read=!q('#sheet').open&&factsOf(q('#main'),sameHome);if(read){const {facts,rest}=read;return [{what:facts+rest,at:'',look:''}]}const list=[],root=q('#sheet').open?q('#sheet'):q('#main');for(const e of [...root.querySelectorAll('*'),...document.querySelectorAll('#tabs *')]){if(!vis(e)||e.closest('svg')&&e.tagName!=='svg'||e.matches('span[aria-hidden]')&&e.textContent==='‹ ')continue;const r=e.getBoundingClientRect(),g=getComputedStyle(e);
       list.push({what:nm(e)+' '+short(e.innerText),at:[r.x,r.y,r.width,r.height].map(v=>Math.round(v*2)/2).join(' '),look:[g.fontSize,g.fontWeight,g.lineHeight,g.color,g.backgroundColor,g.boxShadow,g.borderTopColor,g.borderTopWidth,g.textAlign].join('|'),pressed:e.getAttribute('aria-pressed')})}return list};
   return {contrast,small,names,misfits,order,picture,controls,said,vis,top,nm,short}})();`;
 

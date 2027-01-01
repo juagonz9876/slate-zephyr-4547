@@ -23,11 +23,12 @@ The owner is not a professional developer, so explain things in plain language.
     version in a real browser and compares balances, history, settings, photos and old backups.
     It also goes back: what this version saves has to open in the version before it, while both have the same data version.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0, 1.22.0, 1.23.0 and 1.24.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
+    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0, 1.22.0, 1.23.0, 1.24.0 and 1.25.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
     Home has a new layout since 1.25.0, so there `homeOf()` in `tools/tours.mjs` compares every amount, date, name, button and message instead. No other screen may differ. If Home gets a new text, teach `homeOf()` to read it, or the check fails.
+    Spending has a new layout since 1.26.0, and `spendingOf()` does the same there. It also fails if the total, the categories, a day and the list ever disagree. Compared with 1.25.0, Home has to be the same in full.
     It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ, and the ways to choose a language.
     Also run `node tools/check-language.mjs`: it uses the app in Spanish and in English side by side, looks for English left behind, measures the fit at four widths, and tries switching, offline use, forced failures and the link to the Home Screen steps. Its parts can run at the same time too.
-    Also run `node tools/check-access.mjs`: contrast in every look, names, sizes and reading order on every screen, the whole app with only a keyboard, large text, 200% zoom, and the same look as 1.24.0 and 1.23.0 at the normal text size, except on Home.
+    Also run `node tools/check-access.mjs`: contrast in every look, names, sizes and reading order on every screen, the whole app with only a keyboard, large text, 200% zoom, and the same look as 1.25.0, 1.24.0 and 1.23.0 at the normal text size, except on Spending, and on Home before 1.25.0.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -179,6 +180,10 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   - The big amount has smaller cents. `bigMoney()` writes it twice: whole and unseen for VoiceOver, so it is read as one number, and in parts for the eyes only. `--long` keeps long amounts on one line.
   - The day bar is only a picture: the line under it says the same. A period of up to 16 days has a piece per day, a longer one is solid. On the last day the line says "today" (`lastDay`).
   - An optional feature that is off leaves no trace on Home. A new list or total goes in "Debts and totals".
+- Spending (since 1.26.0) goes: the receipt (total, period menu, categories, main envelope), the buttons, the weekly leftover, then search, menus and purchases by day. Everything is inside `.spend`.
+  - `spendingParts()` makes everything that follows a filter from one list of purchases, for the page and after each change of a filter. Never work out one of them somewhere else, or they could disagree.
+  - Categories take five lines at most, and a long name counts as two. The rest fold into one line with their sum, so "Add purchase" stays on the first screen.
+  - The day is only in its heading, so `entryRow()` leaves out the date there. A day is never cut short, also in a long list.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
@@ -252,5 +257,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Legal and privacy (built, 1.23.0):** one page in Help, a changed last welcome text, and a LICENSE file. No change to saved data.
 - **Easier to see, tap and use (built, 1.24.0):** contrast, larger text, zoom, keyboard and VoiceOver. No new features and no change to money, saved data or backups.
 - **Clearer Home (built, 1.25.0):** a new layout for Home only. No new features and no change to money, saved data or backups.
+- **Clearer Spending (built, 1.26.0):** a new layout for Spending only. No new features and no change to money, saved data or backups.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

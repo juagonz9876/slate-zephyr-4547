@@ -142,10 +142,10 @@ button.row:active { background: var(--raised); }
 .found { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 
 /* Home. Cards share one corner, one soft shadow and even spaces, and the summary has the fold of an envelope. */
-.home { --radius: 20px; --soft: inset 0 0 0 1px rgb(255 255 255 / .07), inset 0 1px 0 rgb(255 255 255 / .06), 0 10px 22px -12px rgb(0 0 0 / .65); }
-.light .home { --soft: inset 0 0 0 1px rgb(0 0 0 / .08), 0 10px 22px -12px rgb(0 0 0 / .28); }
-.home > :is(.summary, .rows, .card, .notice), .envelope { box-shadow: var(--soft); }
-.home > h2 { margin: 28px 0 12px; }
+:is(.home, .spend) { --radius: 20px; --soft: inset 0 0 0 1px rgb(255 255 255 / .07), inset 0 1px 0 rgb(255 255 255 / .06), 0 10px 22px -12px rgb(0 0 0 / .65); }
+.light :is(.home, .spend) { --soft: inset 0 0 0 1px rgb(0 0 0 / .08), 0 10px 22px -12px rgb(0 0 0 / .28); }
+:is(.home, .spend) > :is(.summary, .rows, .card, .notice), #spending-results > :is(.rows, .card), .envelope { box-shadow: var(--soft); }
+:is(.home, .spend) > h2 { margin: 28px 0 12px; }
 .home > .notice { margin-bottom: 12px; }
 .home > .btn { margin-top: 12px; }
 .summary { position: relative; isolation: isolate; overflow: hidden; margin-bottom: 12px; padding: 18px 20px 16px; border-radius: var(--radius); background: var(--card); }
@@ -330,6 +330,7 @@ html:lang(es) .num { white-space: normal; }
 @media (max-width: 350px) {
   .story[data-story="3"] svg { height: 126px; } /* the last screen has the longest text, and its button should show without scrolling */
   html:lang(es) select { padding-left: 8px; padding-right: 26px; background-position: right 8px center; letter-spacing: -.03em; }
+  html:lang(es) .when select { letter-spacing: 0; }
   html:lang(es) .btn { padding-left: 6px; padding-right: 6px; }
 }
 html:lang(es) .story .extras li { padding: 2px 0; }
@@ -370,6 +371,36 @@ body:has(#tabs button) .story .btn.main { bottom: calc(env(safe-area-inset-botto
 input[type=color] { padding: 6px !important; }
 input[type=range] { padding: 0 !important; border: 0 !important; background: none !important; appearance: auto !important; -webkit-appearance: auto !important; accent-color: var(--link); }
 
+/* Spending. The summary is a receipt: dotted lines, and a torn edge at the bottom. The first two lines draw the edge, the last one the paper above it. */
+.spend .summary {
+  --torn: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / 14px 8px repeat-x,
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 7.5px) no-repeat;
+  margin-bottom: 8px; padding-bottom: 28px; border-radius: var(--radius) var(--radius) 0 0; box-shadow: none; -webkit-mask: var(--torn); mask: var(--torn);
+}
+.spend .summary::before, .spend .summary::after { content: none; }
+.when { display: block; margin-top: 10px; }
+.when select { width: auto; max-width: 100%; min-height: 44px; padding: 8px 28px 8px 14px; border-radius: 22px; background-color: var(--raised); background-position: right 11px center; font-size: calc(15 * var(--pt)); font-weight: 600; text-overflow: ellipsis; }
+.range { display: none; margin-top: 8px; }
+.stripe { display: flex; gap: 3px; height: 14px; margin: 16px 0 6px; border-radius: 7px; overflow: hidden; }
+.stripe i { flex: 1 1 0; min-width: min(7px, 100% / var(--n) - 3px); border-radius: 3px; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, var(--text)); }
+.kinds { list-style: none; padding: 0; }
+.kinds li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; }
+.kinds .dot { align-self: center; }
+.kinds .name { min-width: 0; overflow-wrap: anywhere; }
+.kinds i { flex: 1 1 12px; min-width: 12px; border-bottom: 2px dotted var(--edge); opacity: .8; }
+.kinds .num { flex: none; }
+.spend .more .num { float: right; color: var(--text); }
+.main-envelope { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 2px dashed var(--line); }
+.main-envelope .icon { width: 32px; height: 32px; border-radius: 50%; font-size: 16px; background: var(--card); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--c) 75%, var(--text)); }
+.moved { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.find { margin-bottom: 12px; }
+.menus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.2rem), 1fr)); gap: 12px; }
+.menus select { padding-left: 12px; padding-right: 30px; background-position: right 11px center; font-size: calc(15 * var(--pt)); }
+html:lang(es) .menus { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.4rem), 1fr)); }
+.day { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 16px; background: color-mix(in srgb, var(--link) 7%, var(--card)); }
+.day :is(h3, .num) { font-size: calc(15 * var(--pt)); font-weight: 600; }
+.day .num { color: var(--muted); }
+
 /* On a photo or a clashing color, text that would sit straight on the page gets a solid panel. */
 .backed main > :is(h1, h2, p, .link) { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
 .backed main > .link { display: block; margin-bottom: 10px; }
@@ -399,4 +430,10 @@ main, dialog { container-type: inline-size; }
   .facts p + p { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .btn { padding-left: 8px; padding-right: 8px; }
   .picker { grid-template-columns: repeat(auto-fill, minmax(max(48px, 2rem), 1fr)); }
+  .range { display: block; }
+  .kinds li, .main-envelope, .moved, .day { flex-wrap: wrap; }
+  .kinds i { display: none; }
+  .kinds .name, .main-envelope .grow { flex: 1 1 auto; }
+  .kinds .num, .main-envelope .num { margin-left: auto; }
+  .menus, html:lang(es) .menus { grid-template-columns: 1fr; }
 }

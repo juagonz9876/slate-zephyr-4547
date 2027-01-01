@@ -830,7 +830,6 @@ export const ES = {
 
   spendingPage: {
     addFirst: 'Primero agrega un sobre. Tus compras saldrán de ahí.',
-    thisBudget: { week: 'Esta semana de presupuesto', period: 'Este periodo de presupuesto' },
     moved: (amount, envelope) => `Sobrante de la semana: ${amount} pasaron a ${envelope}`,
     budget: { week: 'Semana de presupuesto', period: 'Periodo de presupuesto' },
     all: { week: 'Todas las semanas', period: 'Todos los periodos' },
@@ -839,9 +838,8 @@ export const ES = {
     allCategories: 'Todas las categorías',
     search: 'Buscar compras',
     hint: 'barra de proteína, 6.49 o 18 dic',
-    summary: 'Resumen',
-    summaryFor: (dates) => `Resumen, ${dates}`,
     total: 'Total gastado',
+    more: (count) => `${count} más`,
     purchases: 'Compras',
     newest: (count) => `Se muestran las ${count} más recientes. Busca para ver otras.`,
     nothing: 'No se encontraron compras. Prueba limpiando los filtros.',
@@ -1577,6 +1575,7 @@ export const ES = {
     open: (version) => `Versión ${version} · Novedades`,
     version: (version) => `Versión ${version}`,
     versions: [
+      ['1.26.0', ['Gastos más claros: tu total arriba y tus compras por día.']],
       ['1.25.0', ['Un Inicio más claro: un resumen arriba y tus sobres más a la mano.']],
       ['1.24.0', ['Más fácil de ver, tocar y usar con VoiceOver o un teclado.']],
       ['1.23.0', ['Lee sobre privacidad, respaldos y responsabilidad en Ayuda, en Legal.']],

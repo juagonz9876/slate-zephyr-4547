@@ -1,11 +1,12 @@
 // Whether the app is easy to see, tap and use, checked in a real browser. Run it before an upload: node tools/check-access.mjs
 // Each part can run on its own, and two at a time at most: node tools/check-access.mjs looks-1 (or any other name in PARTS)
 //   looks-1, looks-2, looks-3   text, example text and the edges of boxes stand out enough, in every theme, light and dark, plain and with a photo
-//   names-en, names-es          every button and box has a name of its own, is at least 44×44, and is read in the order it is seen, and the big amount on Home is one number
+//   names-en, names-es          every button and box has a name of its own, is at least 44×44, and is read in the order it is seen, and the big amounts on Home and Spending are one number
 //   keys                        the whole app with only a keyboard, and where the keyboard's place is after each action
 //   size-…, zoom-…              nothing is cut off with larger text (size-23, size-34 and size-53, in pixels; the app stops at 34) or at 200% zoom
 //   welcome                     each welcome button shows without scrolling, also on small and zoomed screens
-//   same                        at the normal text size every page and form looks the same as in 1.24.0, except Home, where every amount, name and button has to be there
+//   same                        at the normal text size every page and form looks the same as in 1.25.0, except Spending, where every amount, name and button has to be there
+//   same-1.24.0                 the same with 1.24.0, except Home too
 //   same-1.23.0                 the same with 1.23.0, except what 1.24.0 changed on purpose
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -66,11 +67,13 @@ async function checkNames(language, port) {
     await otherScreens(page, language, each);
     for (const [key, name] of [['names', 'every button and box has a name of its own'], ['small', 'every button and box is at least 44×44'], ['order', 'each has one title, and is read from top to bottom'], ['contrast', 'all text stands out']]) ok(`${language}: on ${n} pages, forms and screens, ${name}`, found[key].result());
     await page.fresh(language, data);
-    await page.run("await go('home')");
     await page.send('Accessibility.enable');
-    const read = (await page.send('Accessibility.getFullAXTree')).nodes.filter((node) => !node.ignored && node.role?.value === 'StaticText').map((node) => node.name.value);
-    const big = await page.run("return q('.summary .whole').textContent");
-    ok(`${language}: the big amount on Home is read as one number`, (/^\$\d+\.\d\d$/.test(big) && read.includes(big) && !read.some((x) => x === big.slice(0, -3) || x === big.slice(-3))) || [big, read]);
+    for (const [to, where] of [['home', 'Home'], ['spending', 'Spending']]) {
+      await page.run(`await go('${to}')`);
+      const read = (await page.send('Accessibility.getFullAXTree')).nodes.filter((node) => !node.ignored && node.role?.value === 'StaticText').map((node) => node.name.value);
+      const big = await page.run("return q('.summary .whole').textContent");
+      ok(`${language}: the big amount on ${where} is read as one number`, (/^\$\d+\.\d\d$/.test(big) && read.includes(big) && !read.some((x) => x === big.slice(0, -3) || x === big.slice(-3))) || [big, read]);
+    }
     ok(`${language}: a message with Undo is read right before the page`, await page.run("return q('#toast').nextElementSibling===q('#main')"));
     noErrors(page);
   } finally { await page.close(); }
@@ -217,7 +220,7 @@ async function checkSame(version, style, port) {
           try {
             await page.screen(width, height);
             const seen = new Map();
-            const each = async (where) => { seen.set(where, await page.run('scrollTo(0,0);return A.picture()')); };
+            const each = async (where) => { seen.set(where, await page.run(`scrollTo(0,0);return A.picture(${version === '1.25.0'})`)); };
             await walk(page, each, pages.filter((x) => x !== 'settings/whats-new'));
             await otherScreens(page, language, each);
             shots.push(seen);
@@ -251,7 +254,8 @@ const JOBS = {
   ...Object.fromEntries(Object.entries(fits).map(([id, x]) => [id, (port) => checkFit({ width: 390, height: 844, ...x }, port)])),
   ...Object.fromEntries([[375, 667], [390, 844], [440, 956]].map(([w, h]) => [`zoom-${w}`, (port) => checkFit({ width: Math.round(w / 2), height: Math.round(h / 2), sharp: 2, name: `${w} wide at 200% zoom` }, port)])),
   welcome: checkWelcome,
-  same: (port) => checkSame('1.24.0', '', port),
+  same: (port) => checkSame('1.25.0', '', port),
+  'same-1.24.0': (port) => checkSame('1.24.0', '', port),
   'same-1.23.0': (port) => checkSame('1.23.0', BEFORE, port),
 };
 const PARTS = Object.keys(JOBS);
