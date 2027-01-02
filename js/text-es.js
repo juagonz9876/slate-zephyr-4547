@@ -798,6 +798,7 @@ export const ES = {
 
   paydayPage: {
     amount: 'Cantidad del pago',
+    step: (step, steps) => `Paso ${step} de ${steps}`,
     getPaid: (schedule) => `Te pagan ${schedule}.`,
     next: 'Siguiente',
     back: 'Atrás',
@@ -806,8 +807,13 @@ export const ES = {
     changeRule: 'Toca un sobre en Ajustes para cambiar su regla.',
     recent: 'Pagos recientes',
     undone: 'deshecho',
-    paycheck: (amount) => `Pago de ${amount}`,
-    leftToSplit: (amount) => `Después de las cantidades fijas te quedan ${amount} por repartir.`,
+    fixedTotal: 'Cantidades fijas en total',
+    fixedAtMost: 'Cantidades fijas, como máximo',
+    stops: (target) => `Se detiene en ${target}`,
+    stopsAndSends: (target, envelope) => `Se detiene en ${target}, lo extra va a ${envelope}`,
+    left: 'Queda por repartir',
+    rest: (envelope) => `Lo que quede va a ${envelope}.`,
+    eachOne: '¿Cuánto va a cada uno?',
     usedUp: 'Las cantidades fijas usan todo este pago. Deja esto en 0, a menos que quieras darle menos a otro sobre.',
     howMuch: (envelope) => `¿Cuánto va a ${envelope} este día de pago?`,
     tooSmall: 'Este pago no alcanza para todas las reglas.',
@@ -1575,6 +1581,7 @@ export const ES = {
     open: (version) => `Versión ${version} · Novedades`,
     version: (version) => `Versión ${version}`,
     versions: [
+      ['1.27.0', ['Día de pago más claro: tu próximo día de pago, los pasos y lo que queda mientras escribes.']],
       ['1.26.0', ['Gastos más claros: tu total arriba y tus compras por día.']],
       ['1.25.0', ['Un Inicio más claro: un resumen arriba y tus sobres más a la mano.']],
       ['1.24.0', ['Más fácil de ver, tocar y usar con VoiceOver o un teclado.']],

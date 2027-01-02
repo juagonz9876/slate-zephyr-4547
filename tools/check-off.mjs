@@ -2,12 +2,14 @@
 // It makes the same taps in 1.15.0 and in this folder, in a real browser, and compares every screen, question, tap count and the saved data.
 // The same for 1.18.0, also comparing the HTML: with its saved data, on every page with every optional feature on, and on every page with all of them off.
 // A third run with the switch on shows how many taps the warning adds.
-// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, since 1.22.0 with 1.21.0, since 1.23.0 with 1.22.0, since 1.24.0 with 1.23.0, since 1.25.0 with 1.24.0, and since 1.26.0 with 1.25.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
+// Since 1.20.0 it also compares everything with 1.19.0, since 1.21.0 with 1.20.0, since 1.22.0 with 1.21.0, since 1.23.0 with 1.22.0, since 1.24.0 with 1.23.0, since 1.25.0 with 1.24.0, since 1.26.0 with 1.25.0, and since 1.27.0 with 1.26.0: every form, message and question, the first setup and the lock screens. Those have to be the same in every word.
 // Home has a new layout since 1.25.0. There every amount, date, name, button and message is compared instead of the layout, and its messages, buttons for quick purchases, envelopes and history have to have the same HTML. Every other screen is compared as before.
 // Spending has a new layout since 1.26.0, and is compared the same way. With 1.25.0, Home has to have the same HTML again.
+// Payday has a new layout since 1.27.0, and is compared the same way on every step. With 1.26.0, Home and Spending have to have the same HTML again.
+// The part "payday" draws every step of Payday in 1.26.0 and here for the saved data of every version, with many kinds of rules and paychecks, in both languages, and checks that its totals, its bar and what is left agree.
 // The part "spending" draws Spending in 1.25.0 and here for the saved data of every version, with every filter, in both languages, and checks that its totals agree with its list.
 // The part "home" draws Home in 1.24.0 and here for the saved data of every version, with everything on and off, in both languages.
-// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, the same four for 1.20.0, 1.21.0, 1.22.0, 1.23.0, 1.24.0 and 1.25.0, or home, or spending)
+// Each part can run on its own, and at the same time as the others: node tools/check-off.mjs 1.15.0 (or 1.18.0, 1.19.0, 1.19.0-forms, 1.19.0-settings, 1.19.0-setup, the same four for 1.20.0, 1.21.0, 1.22.0, 1.23.0, 1.24.0, 1.25.0 and 1.26.0, or home, or spending, or payday)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,9 +19,9 @@ import { openSaved } from '../js/engine.js';
 import { TEXT } from '../js/text.js';
 import { openBrowser, serve } from './browser.mjs';
 import { releases } from './releases.mjs';
-import { END, FORMS, HOME, SPENDING, WATCH, LOCKED, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
+import { END, FORMS, HOME, PAYDAY, SPENDING, WATCH, LOCKED, SETUP, STEPS, TOOLS, TOUR, everyPage, inParts, known, plainBudget } from './tours.mjs';
 
-const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup', '1.22.0', '1.22.0-forms', '1.22.0-settings', '1.22.0-setup', '1.23.0', '1.23.0-forms', '1.23.0-settings', '1.23.0-setup', '1.24.0', '1.24.0-forms', '1.24.0-settings', '1.24.0-setup', '1.25.0', '1.25.0-forms', '1.25.0-settings', '1.25.0-setup', 'home', 'spending'];
+const PARTS = ['1.15.0', '1.18.0', '1.19.0', '1.19.0-forms', '1.19.0-settings', '1.19.0-setup', '1.20.0', '1.20.0-forms', '1.20.0-settings', '1.20.0-setup', '1.21.0', '1.21.0-forms', '1.21.0-settings', '1.21.0-setup', '1.22.0', '1.22.0-forms', '1.22.0-settings', '1.22.0-setup', '1.23.0', '1.23.0-forms', '1.23.0-settings', '1.23.0-setup', '1.24.0', '1.24.0-forms', '1.24.0-settings', '1.24.0-setup', '1.25.0', '1.25.0-forms', '1.25.0-settings', '1.25.0-setup', '1.26.0', '1.26.0-forms', '1.26.0-settings', '1.26.0-setup', 'home', 'spending', 'payday'];
 const only = process.argv[2];
 if (only && !PARTS.includes(only)) throw new Error(`Choose one of ${PARTS.join(', ')}`);
 const wanted = (part) => !only || only === part;
@@ -70,7 +72,7 @@ const withoutNames = (html) => {
 };
 
 /** Opens the app with this data, or as on a new phone when there is none, and takes the steps. */
-async function run(folder, data, port, steps = STEPS, strip = true, names = true, sameHome = false) {
+async function run(folder, data, port, steps = STEPS, strip = true, names = true, same = '') {
   const server = await serve(folder, port);
   const page = await openBrowser(`http://localhost:${port}/`);
   try {
@@ -78,11 +80,11 @@ async function run(folder, data, port, steps = STEPS, strip = true, names = true
     if (data) await page.run(`const V=await import('/js/vault.js');await put('vault',await V.seal(${JSON.stringify(JSON.stringify(data))},await V.createKey('${passcode}')))`);
     await page.load();
     const opened = data && await page.run(`${WATCH}await until(()=>q('[data-unlock]')&&!q('[data-unlock]').disabled);q('#main [name=passcode]').value='${passcode}';await submit('#main form');await until(()=>q('#tabs button'));await w(400);await until(saved,30000);await w(200);const seen=['opening',q('#sheet').open?q('#sheet').innerText:'',q('#toast').textContent,''];if(q('#sheet').open)q('#sheet [data-act=close]').click();await w(100);return seen`);
-    const result = await page.run(`window.sameHome=${sameHome};` + known(steps, { passcode, backup: releases.find((r) => r.version === '1.20.0').backup }));
+    const result = await page.run(`window.same=${JSON.stringify(same)};` + known(steps, { passcode, backup: releases.find((r) => r.version === '1.20.0').backup }));
     if (page.errors.length) throw new Error(page.errors.join('\n'));
     if (opened) result.log.unshift(opened);
     result.html = result.html.map((x) => x.map((part) => (folder === root && names ? withoutNames(part) : part).replace(/<h1([^>]*?) tabindex="-1"/g, '<h1$1'))); // the title takes the keyboard's place since 1.24.0
-    // On Home and Spending the facts take the place of the page, in both versions.
+    // On Home, Spending and Payday the facts take the place of the page, in both versions.
     result.html.forEach((x, i) => { const [facts, same] = x.splice(4); if (facts) { result.log[i + (opened ? 1 : 0)][3] = facts; x[2] = facts + same; } });
     if (folder === root && strip) Object.assign(result, { log: result.log.map((x) => x.map(withoutLanguage)), html: result.html.map((x) => x.map(withoutLanguage)) });
     return result;
@@ -210,12 +212,49 @@ if (wanted('spending')) {
   }
 }
 
-// ---------- Every word the same as in 1.19.0 to 1.25.0 ----------
+// ---------- Payday, for the data of every version, every kind of rule and every step ----------
+
+if (wanted('payday')) {
+  const folder = unpack(releases.find((r) => r.version === '1.26.0').commit);
+  const states = releases.map((r) => [r.version, openSaved(JSON.stringify(r.state))]);
+  const draw = `${PAYDAY}const B=await import('/js/engine.js'),V=await import('/js/views.js'),{toInput}=await import('/js/money.js'),out=[],all=Object.keys((await import('/js/gate.js')).FEATURES).filter(f=>f!=='cushion');
+    for(const [version,saved] of ${JSON.stringify(states)})for(const mode of ['as saved','all on','two ask','none asks','no place for the rest','no rules','full','stops, extra goes nowhere','many','monthly']){
+      const s=structuredClone(saved),open=B.activeEnvelopes(s),free=open.filter(e=>!e.rule),asks=()=>B.activeEnvelopes(s).filter(e=>e.rule?.type==='ask');s.settings.features.payday=true;
+      if(mode==='all on')for(const f of all)s.settings.features[f]=true;if(mode==='two ask')(free[0]??open[0]).rule={type:'ask'};if(mode==='none asks')for(const e of asks())e.rule=null;if(mode==='no place for the rest')open.find(e=>e.rule?.type==='remainder').rule=null;if(mode==='no rules')for(const e of open)e.rule=null;
+      const capped=open.find(e=>e.rule?.capAtTarget);if(mode==='full'&&capped)capped.targetCents=Math.max(1,capped.balanceCents-capped.balanceCents%7+500);if(mode==='stops, extra goes nowhere'&&capped)capped.rule={...capped.rule,overflowToId:null};if(mode==='monthly')s.settings.paySchedule={frequency:'monthly',days:[31]};
+      if(mode==='many')for(let i=0;i<9;i++)s.envelopes.push({...structuredClone(open[0]),id:'env-new'+i,name:'Made up '+i,color:'#'+(100000+i*7),balanceCents:0,cushion:false,rule:i===4?{type:'ask'}:{type:'fixed',amountCents:500+i,capAtTarget:false,overflowToId:null}});
+      const see=(name,form,plan,day)=>{const root=document.createElement('div');root.innerHTML=String(V.payday(s,form,plan,day));const h=paydayOf(root);out.push([version+', '+mode+', '+name,h.facts,h.rest,h.parts])};
+      for(const day of ['2026-12-31','2027-01-08','2027-01-31']){const form={step:'amount',payText:'',askText:{},askCents:{},shortIds:[],payCents:0,date:day};see(day,form,null,day);if(day!=='2027-01-08')continue;
+        const fixed=open.concat(mode==='many'?s.envelopes.slice(-9):[]).filter(e=>e.rule?.type==='fixed').reduce((n,e)=>n+e.rule.amountCents,0);
+        for(const payCents of [1,777,Math.max(1,fixed),fixed+250,90000,123456789])for(const part of asks().length?[0,1,0.5,2]:[0]){
+          const list=asks(),askCents=Object.fromEntries(list.map((e,i)=>[e.id,Math.round(Math.max(100,payCents-fixed)*part/list.length)+i])),askText=Object.fromEntries(Object.entries(askCents).map(([id,c])=>[id,c?toInput(c):'']));let f={...form,payCents,askCents,askText,payText:toInput(payCents)};const name=payCents+' '+part;
+          if(list.length)see('how much '+name,{...f,step:'ask'},B.previewPayday(s,f),day);let plan=B.previewPayday(s,f);for(let i=0;i<30&&plan.shortfallCents;i++){see('less '+i+' '+name,{...f,step:'short'},plan,day);f={...f,shortIds:[...f.shortIds,plan.choices.find(c=>!f.shortIds.includes(c.envelopeId)&&c.amountCents).envelopeId]};plan=B.previewPayday(s,f)}
+          for(const duplicate of [false,true])see('check '+name+duplicate,{...f,step:'preview',duplicate},plan,day)}}}
+    return out.map(([name,facts,rest,parts])=>[name,facts,rest,parts.length,Array.from(parts).reduce((n,c)=>(n*31+c.charCodeAt(0))|0,7)])`;
+  for (const language of ['en', 'es']) {
+    const [then, now] = await Promise.all([folder, root].map(async (where, i) => {
+      const server = await serve(where, port + i);
+      const page = await openBrowser(`http://localhost:${port + i}/`);
+      try { await page.load(); await page.run(`await put('language','${language}')`); await page.load(); return await page.run(draw); } finally { await page.close(); await server.stop(); }
+    }));
+    const facts = now.map((x) => JSON.parse(x[1]));
+    const noted = ([name, x, ...rest]) => JSON.stringify([name, { ...JSON.parse(x), wrong: null }, ...rest]); // `wrong` is checked on its own
+    const wrong = then.filter((x, i) => noted(x) !== noted(now[i]));
+    ok(`${language}: ${then.length} views of Payday, with the data of ${states.length} versions and every step, have the same amounts, dates, names, warnings and buttons as in 1.26.0`, then.length > 5000 && then.length === now.length && !wrong.length);
+    if (wrong.length) { const x = wrong[0]; const y = now[then.indexOf(x)]; console.log(wrong.length, x[0], gap(noted(x), noted(y))); }
+    const some = { ask: facts.some((f) => f.step === 'ask' && f.available), used: facts.some((f) => f.used), short: facts.some((f) => f.step === 'short'), nowhere: facts.some((f) => f.nowhere), twice: facts.some((f) => f.twice), none: facts.some((f) => f.none), many: facts.some((f) => f.rules?.length > 10), full: facts.some((f) => f.lines?.some((x) => /is full|llen[oa]/.test(x[3]))), cut: facts.some((f) => f.lines?.some((x) => /cut by|menos$/.test(x[3]))) };
+    ok(`${language}: every total, the bar, what is left and the steps agree every time, and all of the page was understood`, facts.every((f) => !f.wrong.length) && now.every((x) => !x[2]) && Object.values(some).every(Boolean));
+    const odd = facts.findIndex((f, i) => f.wrong.length || now[i][2]); if (odd >= 0 || !Object.values(some).every(Boolean)) console.log(some, now[odd]?.[0], facts[odd]?.wrong, now[odd]?.[2]);
+  }
+}
+
+// ---------- Every word the same as in 1.19.0 to 1.26.0 ----------
 
 /** The last welcome screen was changed on purpose in 1.23.0. Exactly that text is put back before comparing, so any other difference still fails. */
 const oldWelcome = (text) => text.replaceAll(TEXT.en.welcome.screens[3][1], 'No accounts, no sign-up, no one watching. Your numbers are stored on this phone. Save a backup now and then, because nobody else can recover them for you.');
 
-for (const part of PARTS.slice(2, -2).filter(wanted)) {
+const SAME = { '1.25.0': 'home', '1.26.0': 'home spending' }; // the screens that already had today's layout, so they have to be the same in full
+for (const part of PARTS.slice(2, -3).filter(wanted)) {
   const [version, piece = ''] = part.split('-');
   const { commit: then, state: data, passcode: pass, backup } = releases.find((r) => r.version === version);
   data.settings.reset.handledWeek = '2026-12-04';
@@ -231,10 +270,10 @@ for (const part of PARTS.slice(2, -2).filter(wanted)) {
   }[piece];
   const folder = unpack(then);
   for (const [i, [what, start, steps]] of runs.entries()) {
-    const [a, b] = await Promise.all([run(folder, start, port + 5, steps, true, true, version === '1.25.0'), run(root, start, port + 6, steps, !['1.21.0', '1.22.0', '1.23.0', '1.24.0', '1.25.0'].includes(version), !['1.24.0', '1.25.0'].includes(version), version === '1.25.0')]); // these have the ways to choose a language too, so nothing is taken out
+    const [a, b] = await Promise.all([run(folder, start, port + 5, steps, true, true, SAME[version]), run(root, start, port + 6, steps, !['1.21.0', '1.22.0', '1.23.0', '1.24.0', '1.25.0', '1.26.0'].includes(version), !['1.24.0', '1.25.0', '1.26.0'].includes(version), SAME[version])]); // these have the ways to choose a language too, so nothing is taken out
     ok(`${version}, ${what}: every step could be taken`, !b.missed?.length);
     if (b.missed?.length) console.log(b.missed);
-    const same = (x) => sameIds(['1.23.0', '1.24.0', '1.25.0'].includes(version) ? JSON.stringify(x ?? null) : oldWelcome(JSON.stringify(x ?? null))).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
+    const same = (x) => sameIds(['1.23.0', '1.24.0', '1.25.0', '1.26.0'].includes(version) ? JSON.stringify(x ?? null) : oldWelcome(JSON.stringify(x ?? null))).replace(/Version \d+\.\d+\.\d+/g, 'Version').replace(/(\D)\d+( seconds)/g, '$1N$2').replace(/Try again in \d+:\d+/g, 'Try again').replace(/(?:\\n|\s)+/g, ' ').replace(/blob:[^"\\]*/g, 'blob');
     const first = a.log.findIndex((x, n) => same(x) !== same(b.log[n]));
     ok(`${version}, ${what}: all ${a.log.length} screens, questions and messages are the same`, first < 0 && a.log.length === b.log.length);
     if (first >= 0) console.log(a.log[first][0], gap(same(a.log[first]), same(b.log[first])));

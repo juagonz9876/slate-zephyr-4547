@@ -28,7 +28,7 @@ test('access: every color has a name', () => {
 
 test('access: text sizes follow the phone, except the few that have to stay', () => {
   const fixed = css.split('\n').filter((line) => /font(?:-size)?:[^;]*\dpx/.test(line) && !/var\(--pt\)/.test(line)).map((line) => line.trim().split(' {')[0]);
-  assert.deepEqual(fixed, ['flex: none; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 19px;', '.envelope .emoji', 'nav button', '.main-envelope .icon']); // three emoji in frames, and the bottom tabs
+  assert.deepEqual(fixed, ['flex: none; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 19px;', '.envelope .emoji', 'nav button', '.main-envelope .icon', '.slim .icon']); // four emoji in frames, and the bottom tabs
   for (const file of readdirSync(new URL('../js/', import.meta.url))) assert.doesNotMatch(read(`js/${file}`), /font-size:\s*[\d.]+(?:px|rem|em)/, file);
 });
 

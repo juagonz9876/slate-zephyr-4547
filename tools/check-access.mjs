@@ -1,11 +1,13 @@
 // Whether the app is easy to see, tap and use, checked in a real browser. Run it before an upload: node tools/check-access.mjs
 // Each part can run on its own, and two at a time at most: node tools/check-access.mjs looks-1 (or any other name in PARTS)
 //   looks-1, looks-2, looks-3   text, example text and the edges of boxes stand out enough, in every theme, light and dark, plain and with a photo
-//   names-en, names-es          every button and box has a name of its own, is at least 44×44, and is read in the order it is seen, and the big amounts on Home and Spending are one number
+//   names-en, names-es          every button and box has a name of its own, is at least 44×44, and is read in the order it is seen, and the big amounts on Home, Spending and Payday are one number
 //   keys                        the whole app with only a keyboard, and where the keyboard's place is after each action
 //   size-…, zoom-…              nothing is cut off with larger text (size-23, size-34 and size-53, in pixels; the app stops at 34) or at 200% zoom
 //   welcome                     each welcome button shows without scrolling, also on small and zoomed screens
-//   same                        at the normal text size every page and form looks the same as in 1.25.0, except Spending, where every amount, name and button has to be there
+//   payday                      what is left changes with every letter typed and agrees with the review and what is saved, and Back and Save never cover anything
+//   same                        at the normal text size every page and form looks the same as in 1.26.0, except Payday, where every amount, name and button has to be there
+//   same-1.25.0                 the same with 1.25.0, except Spending too
 //   same-1.24.0                 the same with 1.24.0, except Home too
 //   same-1.23.0                 the same with 1.23.0, except what 1.24.0 changed on purpose
 import { execFileSync } from 'node:child_process';
@@ -74,6 +76,9 @@ async function checkNames(language, port) {
       const big = await page.run("return q('.summary .whole').textContent");
       ok(`${language}: the big amount on ${where} is read as one number`, (/^\$\d+\.\d\d$/.test(big) && read.includes(big) && !read.some((x) => x === big.slice(0, -3) || x === big.slice(-3))) || [big, read]);
     }
+    await page.run("await go('payday');fill('#main form',{amount:'900.00'});q('#main form').requestSubmit();await w(300)");
+    const steps = (await page.send('Accessibility.getFullAXTree')).nodes.filter((node) => !node.ignored && node.role?.value === 'StaticText').map((node) => node.name.value);
+    ok(`${language}: the paycheck on Payday is read as one number, after its step`, (steps.includes('$900.00') && !steps.includes('$900') && steps.findIndex((x) => /^(?:Step|Paso) 2 (?:of|de) 3$/.test(x)) < steps.indexOf('$900.00')) || steps);
     ok(`${language}: a message with Undo is read right before the page`, await page.run("return q('#toast').nextElementSibling===q('#main')"));
     noErrors(page);
   } finally { await page.close(); }
@@ -205,6 +210,42 @@ async function checkWelcome(port) {
 /** What 1.24.0 changed on purpose, taken back in the page. After that everything has to be at the same place, with the same size and colors. */
 const BEFORE = `:root{--edge:var(--line)!important}.link::before{content:none!important}.person .link{min-width:0!important}main>.link{text-align:center!important}.more>summary{min-height:0!important;padding:8px 0!important}html:lang(en) p.num{white-space:nowrap!important}
   [data-act=language][aria-pressed=true]{box-shadow:none!important}.story .btn.main{position:static!important;box-shadow:inset 0 0 0 1px var(--link)!important}[data-act=language][aria-pressed=true]::before{content:none!important}`;
+
+// ---------- Payday ----------
+
+async function checkPayday(port) {
+  const many = structuredClone(data);
+  const like = many.envelopes.find((e) => e.rule?.type === 'fixed');
+  for (let i = 0; i < 12; i += 1) many.envelopes.push({ ...structuredClone(like), id: `env-more${i}`, name: i % 4 ? `Made up ${i}` : `A made-up name that is quite long ${i}`, balanceCents: 0, rule: i % 5 ? { type: 'fixed', amountCents: 1000 + i, capAtTarget: false, overflowToId: null } : { type: 'ask' } });
+  for (const language of ['en', 'es']) for (const size of [17, 20, 23, 28, 34]) {
+    const page = await open(port, language, many, { size });
+    const { run } = page;
+    try {
+      const next = "q('#main form').requestSubmit();await w(150);";
+      if (size === 17) {
+        await run(`await go('payday');fill('#main form',{amount:'900'});${next}`);
+        const typed = await run(`const cents=(x)=>Math.round(Number(x.replace(/[$,]/g,''))*100),boxes=[...document.querySelectorAll('[data-form=pay-ask] input')],left=()=>cents(q('.left strong').textContent),bad=[],start=left();let n=0;
+          const B=await import('/js/engine.js');for(const text of ['1','12','12.','12.5','12.50','','abc','-5','.','0','1,000','30']){boxes[1].value=text;boxes[1].dispatchEvent(new Event('input',{bubbles:true}));n++;const c=/^[\\d,]*\\.?\\d*$/.test(text)&&/\\d/.test(text)?cents(text):0;if(left()!==Math.max(0,start-c))bad.push([text,left()]);if(document.activeElement!==document.body&&!q('#main').contains(document.activeElement))bad.push('place lost')}
+          return bad.length||boxes.length<4||!start?[bad,boxes.length,start]:true`);
+        ok(`${language}: what is left follows every letter, also one that is no amount yet`, typed);
+        ok(`${language}: what is left is what the review gives to the one who gets the rest, and the total is the paycheck`, await run(`const left=q('.left strong').textContent;${next}const rest=q('.slim li:last-child strong.num').textContent,total=q('.slim .day strong').textContent;return left===rest&&total==='$900.00'||[left,rest,total]`));
+      }
+      const found = notes();
+      for (const [width, height] of [[440, 956], [390, 844], [375, 667], [320, 568], [956, 440], [220, 478], [160, 284]]) {
+        await page.screen(width, height);
+        // Each thing is looked for the way the keyboard and VoiceOver do: only as far as needed, from the top and from the end.
+        found.add(`${width}x${height}`, await run(`await go('home');await go('payday');if(q('[data-form=pay-amount]')){fill('#main form',{amount:'900'});${next}}if(q('[data-form=pay-ask]')){${next}}
+          const bar=q('.save-bar'),stays=getComputedStyle(bar).position==='sticky',tabs=q('#tabs'),floor=()=>Math.min(bar.getBoundingClientRect().top,tabs.getBoundingClientRect().top),out=[],frame=()=>new Promise(r=>requestAnimationFrame(r)),things=[...document.querySelectorAll('.pay :is(h1,h2,.row,.day,.warn,.error,.inside>p)')].filter(e=>e.getBoundingClientRect().height);
+          scrollTo(0,1e6);await frame();if(things.at(-1).getBoundingClientRect().bottom>bar.getBoundingClientRect().top+1)out.push('the last line is covered');if(bar.getBoundingClientRect().bottom>tabs.getBoundingClientRect().top+1)out.push('the buttons are covered');
+          if(stays)for(const from of [0,1e6])for(const e of things){scrollTo(0,from);e.scrollIntoView({block:'nearest'});await frame();if(e.getBoundingClientRect().bottom>floor()+1)out.push('covered: '+A.short(e.textContent))}return out`));
+      }
+      ok(`${language}, text size ${size}: on seven sizes of screen, Back and Save cover no line, warning or title`, found.result());
+      noErrors(page);
+    } finally { await page.close(); }
+  }
+}
+
+const SAME = { '1.25.0': 'home', '1.26.0': 'home spending' }; // the screens that already had today's layout, so they have to be the same in full
 async function checkSame(version, style, port) {
   const folder = mkdtempSync(join(tmpdir(), 'budget-same-'));
   process.once('exit', () => rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
@@ -220,7 +261,7 @@ async function checkSame(version, style, port) {
           try {
             await page.screen(width, height);
             const seen = new Map();
-            const each = async (where) => { seen.set(where, await page.run(`scrollTo(0,0);return A.picture(${version === '1.25.0'})`)); };
+            const each = async (where) => { seen.set(where, await page.run(`scrollTo(0,0);return A.picture(${JSON.stringify(SAME[version])})`)); };
             await walk(page, each, pages.filter((x) => x !== 'settings/whats-new'));
             await otherScreens(page, language, each);
             shots.push(seen);
@@ -254,7 +295,9 @@ const JOBS = {
   ...Object.fromEntries(Object.entries(fits).map(([id, x]) => [id, (port) => checkFit({ width: 390, height: 844, ...x }, port)])),
   ...Object.fromEntries([[375, 667], [390, 844], [440, 956]].map(([w, h]) => [`zoom-${w}`, (port) => checkFit({ width: Math.round(w / 2), height: Math.round(h / 2), sharp: 2, name: `${w} wide at 200% zoom` }, port)])),
   welcome: checkWelcome,
-  same: (port) => checkSame('1.25.0', '', port),
+  payday: checkPayday,
+  same: (port) => checkSame('1.26.0', '', port),
+  'same-1.25.0': (port) => checkSame('1.25.0', '', port),
   'same-1.24.0': (port) => checkSame('1.24.0', '', port),
   'same-1.23.0': (port) => checkSame('1.23.0', BEFORE, port),
 };

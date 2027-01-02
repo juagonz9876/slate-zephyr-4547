@@ -23,12 +23,14 @@ The owner is not a professional developer, so explain things in plain language.
     version in a real browser and compares balances, history, settings, photos and old backups.
     It also goes back: what this version saves has to open in the version before it, while both have the same data version.
     Also run `node tools/check-off.mjs`: it makes the same taps in 1.15.0 and in this version with Protected envelopes off, and compares everything.
-    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0, 1.22.0, 1.23.0, 1.24.0 and 1.25.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
+    It does the same for 1.18.0, 1.19.0, 1.20.0, 1.21.0, 1.22.0, 1.23.0, 1.24.0, 1.25.0 and 1.26.0. From 1.19.0 on every form, message, question, setup and lock screen has to match word for word, so it fails if any English is changed. Its parts can run at the same time, such as `node tools/check-off.mjs 1.19.0-forms`. Run two parts at a time at most: on a crowded computer it can compare two screens at different moments and fail. Repeat a failed part alone before trusting it.
     Home has a new layout since 1.25.0, so there `homeOf()` in `tools/tours.mjs` compares every amount, date, name, button and message instead. No other screen may differ. If Home gets a new text, teach `homeOf()` to read it, or the check fails.
     Spending has a new layout since 1.26.0, and `spendingOf()` does the same there. It also fails if the total, the categories, a day and the list ever disagree. Compared with 1.25.0, Home has to be the same in full.
+    Payday has a new layout since 1.27.0, and `paydayOf()` does the same there, for every step. Compared with 1.26.0, Home and Spending have to be the same in full.
+    The part `payday` draws every step with the data of every version and many kinds of rules and paychecks.
     It does the same with 1.18.0, also comparing the HTML: with saved data, on every page with everything on, and with every optional feature off. Only the new switch in Features, the welcome, Help, the version number and What's new may differ, and the ways to choose a language.
     Also run `node tools/check-language.mjs`: it uses the app in Spanish and in English side by side, looks for English left behind, measures the fit at four widths, and tries switching, offline use, forced failures and the link to the Home Screen steps. Its parts can run at the same time too.
-    Also run `node tools/check-access.mjs`: contrast in every look, names, sizes and reading order on every screen, the whole app with only a keyboard, large text, 200% zoom, and the same look as 1.25.0, 1.24.0 and 1.23.0 at the normal text size, except on Spending, and on Home before 1.25.0.
+    Also run `node tools/check-access.mjs`: contrast in every look, names, sizes and reading order on every screen, the whole app with only a keyboard, large text, 200% zoom, and the same look as 1.26.0, 1.25.0, 1.24.0 and 1.23.0 at the normal text size, except on Payday, on Spending before 1.26.0, and on Home before 1.25.0.
   - For every new step in `upgrade()`, add a line to `FORCED` in `tools/check-updates.mjs` that makes that step fail.
   - If an update step fails, the saved data stays untouched and a clear message shows. Never erase or overwrite it.
   - `tools/releases.mjs` lists the saved releases, sorted as numbers so 1.10.0 comes after 1.9.0.
@@ -184,6 +186,12 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
   - `spendingParts()` makes everything that follows a filter from one list of purchases, for the page and after each change of a filter. Never work out one of them somewhere else, or they could disagree.
   - Categories take five lines at most, and a long name counts as two. The rest fold into one line with their sum, so "Add purchase" stays on the first screen.
   - The day is only in its heading, so `entryRow()` leaves out the date there. A day is never cut short, also in a long list.
+- Payday (since 1.27.0) is an open envelope with the paycheck as a slip, on every step: amount, how much (only if an envelope asks), who gets less (only if it is too small), check. Everything is inside `.pay`.
+  - Every amount comes from `previewPayday()`, also "Left to split" and the bar after each letter typed (`paySoFar()`). Never work out a split on the screen, or it could disagree with what gets saved. Nothing is saved before "Save payday".
+  - Next has to stay as high as it can while the keyboard is open, so "how much" uses a lower envelope (`.low`) on every phone. Anything new there goes below Next.
+  - Four fixed amounts at most, or three and a line that opens. Envelopes that ask and the one that gets the rest are never folded.
+  - Back and Save stay above the tabs (`.save-bar`), and lie under the list at its end. `scroll-padding` keeps what the keyboard or VoiceOver goes to clear of them. With large text, zoom or a low screen they don't stay. Warnings go in the envelope, at the top.
+  - The next payday is worked out exactly as on Home.
 - In `app.js`, wrap changes in `okBelowZero()` and `finish(change, message, undo)`. The third part adds the Undo button.
 - Quick-add buttons are in `state.quickAdds`. Home and Spending show the first four; More opens the rest. "Left to spend" on Home adds up envelopes with `countsTowardSpendable`, or uses
   the main one if none are chosen. "Can I afford this?" (`canAfford`) only reads.
@@ -258,5 +266,6 @@ Plain HTML, CSS and JavaScript modules. No frameworks, packages or build step.
 - **Easier to see, tap and use (built, 1.24.0):** contrast, larger text, zoom, keyboard and VoiceOver. No new features and no change to money, saved data or backups.
 - **Clearer Home (built, 1.25.0):** a new layout for Home only. No new features and no change to money, saved data or backups.
 - **Clearer Spending (built, 1.26.0):** a new layout for Spending only. No new features and no change to money, saved data or backups.
+- **Clearer Payday (built, 1.27.0):** a new layout for Payday only. No new features and no change to money, saved data or backups.
 - What comes next is planned outside this repo. Start nothing new until the owner says so. New kinds of entries plug into `tabEntries` or the `type` and
   `source` of history entries, and new payday rules into `previewPayday`.

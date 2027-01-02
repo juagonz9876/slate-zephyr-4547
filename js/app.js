@@ -31,7 +31,7 @@ import { language, t } from './text.js';
 import { STEPS, swipeStep, welcomeScreen } from './welcome.js';
 import { help, helpResults, homeScreen } from './help.js';
 
-const VERSION = '1.26.0';
+const VERSION = '1.27.0';
 const MINUTE = 60_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -1179,6 +1179,10 @@ document.addEventListener('input', (event) => {
   if ('afford' in event.target.dataset) {
     const { amount, envelopeId } = event.target.form.elements;
     $('#afford-result').innerHTML = V.affordResult(state, envelopeId.value, parseMoney(amount.value));
+  }
+  if (event.target.form?.dataset.form === 'pay-ask') { // shows what the split would be so far. Nothing is saved, and an amount that can't be read yet counts as none
+    const askCents = Object.fromEntries([...new FormData(event.target.form)].map(([id, text]) => [id, parseMoney(text) ?? 0]));
+    $('#pay-so-far').innerHTML = V.paySoFar(state, B.previewPayday(state, { ...payForm, askCents }));
   }
   if ('leftover' in event.target.dataset) {
     const pending = B.pendingLeftover(state, today);

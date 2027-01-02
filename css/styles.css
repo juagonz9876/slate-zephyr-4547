@@ -142,10 +142,10 @@ button.row:active { background: var(--raised); }
 .found { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 
 /* Home. Cards share one corner, one soft shadow and even spaces, and the summary has the fold of an envelope. */
-:is(.home, .spend) { --radius: 20px; --soft: inset 0 0 0 1px rgb(255 255 255 / .07), inset 0 1px 0 rgb(255 255 255 / .06), 0 10px 22px -12px rgb(0 0 0 / .65); }
-.light :is(.home, .spend) { --soft: inset 0 0 0 1px rgb(0 0 0 / .08), 0 10px 22px -12px rgb(0 0 0 / .28); }
-:is(.home, .spend) > :is(.summary, .rows, .card, .notice), #spending-results > :is(.rows, .card), .envelope { box-shadow: var(--soft); }
-:is(.home, .spend) > h2 { margin: 28px 0 12px; }
+:is(.home, .spend, .pay) { --radius: 20px; --soft: inset 0 0 0 1px rgb(255 255 255 / .07), inset 0 1px 0 rgb(255 255 255 / .06), 0 10px 22px -12px rgb(0 0 0 / .65); }
+.light :is(.home, .spend, .pay) { --soft: inset 0 0 0 1px rgb(0 0 0 / .08), 0 10px 22px -12px rgb(0 0 0 / .28); }
+:is(.home, .spend, .pay) > :is(.summary, .rows, .card, .notice), #spending-results > :is(.rows, .card), .asks, .envelope { box-shadow: var(--soft); }
+:is(.home, .spend, .pay) > h2 { margin: 28px 0 12px; }
 .home > .notice { margin-bottom: 12px; }
 .home > .btn { margin-top: 12px; }
 .summary { position: relative; isolation: isolate; overflow: hidden; margin-bottom: 12px; padding: 18px 20px 16px; border-radius: var(--radius); background: var(--card); }
@@ -401,6 +401,81 @@ html:lang(es) .menus { grid-template-columns: repeat(auto-fit, minmax(min(100%, 
 .day :is(h3, .num) { font-size: calc(15 * var(--pt)); font-weight: 600; }
 .day .num { color: var(--muted); }
 
+/* Payday. The paycheck is a slip of paper coming out of an open envelope. From back to front: the flap, which is up, the slip, and the front of the envelope, which opens in a V. */
+.pay { --pocket: var(--card); --slip: var(--paper); --on: var(--ink); --flap: color-mix(in srgb, var(--link) 12%, var(--card)); --fold: color-mix(in srgb, var(--link) 34%, var(--card)); --up: 30px; --side: 16px; }
+.light .pay { --pocket: color-mix(in srgb, var(--link) 11%, var(--card)); --slip: var(--card); --on: var(--text); --flap: color-mix(in srgb, var(--link) 26%, var(--card)); --fold: color-mix(in srgb, var(--link) 40%, var(--card)); }
+.pocket { position: relative; isolation: isolate; padding-top: var(--up); margin-bottom: 12px; filter: drop-shadow(0 8px 10px rgb(0 0 0 / .2)); }
+.paper { position: relative; }
+.slip { margin: 0 var(--side); padding: 14px 16px 46px; border-radius: 10px 10px 0 0; background: var(--slip); color: var(--on); box-shadow: 0 0 0 1px color-mix(in srgb, var(--on) 14%, transparent); }
+.paper::before { content: ""; position: absolute; z-index: -1; inset: calc(-1 * var(--up)) 0 28px; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: var(--flap); }
+.slip-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-bottom: 8px; }
+.slip h1 { margin: 0; font-size: calc(17 * var(--pt)); font-weight: 600; line-height: 1.3; letter-spacing: 0; }
+.step { white-space: nowrap; }
+/* Someone's own colors can be just clear enough here, so nothing on the slip may be paler. The example amount is thinner instead. */
+.slip input.money { border-color: color-mix(in srgb, var(--on) 80%, var(--slip)); background-color: var(--slip); }
+.slip input.money::placeholder { color: var(--on); font-weight: 400; }
+.slip input.money:focus-visible { outline-color: var(--on); }
+.slip .big { --fits: calc((100cqw - 66px) / (var(--long) * .6)); position: relative; display: block; width: fit-content; margin: -2px 0 0 -.04em; font-size: min(calc(50 * var(--pt)), var(--fits)); font-weight: 800; letter-spacing: -.045em; line-height: 1.05; white-space: nowrap; }
+.slip .whole { position: absolute; inset: 0; overflow: hidden; opacity: 0; font-size: .65em; } /* small enough to fit over the parts */
+.slip .cents { margin-left: .06em; font-size: .5em; font-weight: 700; letter-spacing: -.02em; }
+/* The edge of the V is the same shape, a little higher, so it shows as a fine line. */
+.front { position: relative; margin-top: -30px; border-radius: 0 0 var(--radius) var(--radius); background: linear-gradient(var(--fold) 32px, transparent 0); clip-path: polygon(0 0, 50% 30px, 100% 0, 100% 100%, 0 100%); }
+.inside { padding: 40px 20px 18px; border-radius: 0 0 var(--radius) var(--radius); background: var(--pocket); clip-path: polygon(0 1.5px, 50% 31.5px, 100% 1.5px, 100% 100%, 0 100%); }
+.inside > * + * { margin-top: 12px; }
+.pay .stripe { margin: 4px 0 0; }
+.stripe .empty { border-radius: 3px 7px 7px 3px; background: none; box-shadow: inset 0 0 0 1px var(--edge); }
+.dates { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; align-items: end; }
+.dates + p { margin-top: 8px; }
+.dates input { padding-left: 12px; padding-right: 8px; }
+.next { padding-bottom: 8px; }
+.next :is(span, strong) { display: block; }
+.left { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-top: 10px; }
+.left strong { font-size: calc(20 * var(--pt)); }
+.left + p { margin-top: 2px; }
+.warn { padding: 10px 14px; border-radius: 12px; background: var(--notice); }
+.warn.alert { background: var(--alert); }
+.pay > form > h2 { margin: 10px 0 6px; }
+.asks .row { padding-top: 4px; padding-bottom: 4px; }
+.asks + .error { margin-top: 12px; }
+.asks ~ .pair { margin-top: 8px; }
+.slim .row { min-height: 52px; padding-top: 6px; padding-bottom: 6px; }
+.slim .icon { width: 32px; height: 32px; border-radius: 50%; font-size: 16px; }
+.slim details { padding: 0 16px; }
+.slim details ul { list-style: none; margin: 0 -16px; padding: 0; }
+.slim details li { border-top: 1px solid var(--line); }
+.pay .day .num { color: var(--text); }
+/* While the amounts are typed the envelope is lower on every phone, so Next stays above the keyboard. */
+.low { --up: 14px; margin-bottom: 0; }
+.low .slip { padding: 9px 16px 38px; }
+.low .paper::before { bottom: 22px; }
+.low .slip-top { margin-bottom: 4px; }
+.low .slip .big { font-size: min(calc(40 * var(--pt)), var(--fits)); }
+.low .inside { padding-top: 34px; padding-bottom: 12px; }
+.low .left { margin-top: 6px; }
+.low .left + p { margin-top: 0; }
+@media (max-height: 700px) {
+  .pocket { --up: 14px; }
+  .slip { padding: 9px 16px 38px; }
+  .paper::before { bottom: 22px; }
+  .slip-top { margin-bottom: 4px; }
+  .inside { padding-top: 33px; padding-bottom: 12px; }
+  .low .slip .big { font-size: min(calc(36 * var(--pt)), var(--fits)); }
+  .low { --up: 10px; }
+  .low .inside { padding-bottom: 8px; }
+  .pay > form > h2 { margin: 6px 0 4px; }
+}
+@media (max-width: 350px) {
+  .dates { gap: 10px; }
+  .dates input { padding-left: 8px; padding-right: 4px; letter-spacing: -.03em; }
+}
+/* Back and Save stay right above the bottom tabs while a long list scrolls. At its end they lie under it, so they never stay over a line. They also keep clear of what the keyboard or VoiceOver goes to. */
+.save-bar { align-items: stretch; margin-top: 12px; padding: 10px; border-radius: 22px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 8px 20px -6px rgb(0 0 0 / .5); }
+.save-bar .main { flex-grow: 1.9; }
+@media (min-height: 560px) {
+  .save-bar { position: sticky; bottom: calc(env(safe-area-inset-bottom) + var(--tabbar)); z-index: 2; }
+  html:has(.save-bar) { scroll-padding-bottom: calc(env(safe-area-inset-bottom) + var(--tabbar) + 52 * var(--pt) + 44px); }
+}
+
 /* On a photo or a clashing color, text that would sit straight on the page gets a solid panel. */
 .backed main > :is(h1, h2, p, .link) { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
 .backed main > .link { display: block; margin-bottom: 10px; }
@@ -412,6 +487,7 @@ html:lang(es) .menus { grid-template-columns: repeat(auto-fit, minmax(min(100%, 
 .backed main > div > .found { padding: 4px 14px; border-radius: 14px; background: var(--card); }
 .backed main > div > :is(h2, p) { width: fit-content; padding: 8px 14px; border-radius: 14px; background: var(--card); }
 .backed main > .card > :is(h2, p) { width: auto; padding: 0; background: none; }
+.backed .pay > form > :is(h2, .error:not(:empty)) { width: fit-content; padding: 6px 14px; border-radius: 14px; background: var(--card); }
 .backed main > form > :is(h1, h2, h3, p, .field, .check, .stack, fieldset) { padding: 12px 14px; border-radius: 14px; background: var(--card); }
 
 /* Large text or zoom: when there is little room for the text, things that sit side by side may wrap. Never at the normal size on a phone 320 wide or more. */
@@ -431,6 +507,14 @@ main, dialog { container-type: inline-size; }
   .btn { padding-left: 8px; padding-right: 8px; }
   .picker { grid-template-columns: repeat(auto-fill, minmax(max(48px, 2rem), 1fr)); }
   .range { display: block; }
+  .dates { grid-template-columns: minmax(0, 1fr); }
+  .dates input { padding-left: 10px; padding-right: 6px; letter-spacing: -.02em; }
+  .next { padding: 0; }
+  .slip-top { flex-wrap: wrap; }
+  .slip .big, .low .slip .big { font-size: min(calc(40 * var(--pt)), var(--fits)); }
+  .inside { padding-left: 14px; padding-right: 14px; }
+  .asks .row .amount-box { flex: 1 1 7rem; }
+  .save-bar { position: static; }
   .kinds li, .main-envelope, .moved, .day { flex-wrap: wrap; }
   .kinds i { display: none; }
   .kinds .name, .main-envelope .grow { flex: 1 1 auto; }

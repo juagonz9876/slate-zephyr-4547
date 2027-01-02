@@ -27,7 +27,7 @@ export const HOME = `const homeOf=(root)=>{
   return {facts:JSON.stringify(f),parts:[...all('.notice').map(e=>e.outerHTML),...all('.quick,.envelopes').map(e=>e.innerHTML),...rows].join('\\n'),rest:clean(left.textContent)}};`;
 /**
  * The same for Spending, from its old layout (up to 1.25.0) or its new one (since 1.26.0). In the new one the day is in a heading, so it is put back on each purchase: after that the rows have to be the same letter for letter.
- * `wrong` says where the parts of the page disagree: every total has to be the sum of what is under it. `factsOf` reads whichever of the two pages is shown.
+ * `wrong` says where the parts of the page disagree: every total has to be the sum of what is under it.
  */
 export const SPENDING = `const spendingOf=(root)=>{
   const all=(s,e=root)=>[...e.querySelectorAll(s)],clean=(x)=>x.replace(/\\s+/g,' ').trim(),say=(e)=>e?clean(e.textContent):null,bad=(e)=>!!e?.classList.contains('bad'),cents=(x)=>Math.round(Number(x.replace(/[$,]/g,'').replace('−','-'))*100),sum=(list)=>list.reduce((n,x)=>n+x,0);
@@ -50,17 +50,50 @@ export const SPENDING = `const spendingOf=(root)=>{
     f.period=say(results.querySelector('h2')).split(', ').slice(1).join(', ')||null;f.kinds=all('.bar').map(e=>[...all('div:first-child>span',e).map(say),e.querySelector('.meter').getAttribute('style')]);rows=results;f.headings=all('h2').slice(1).map(say)}
   if(sum(f.kinds.map(x=>cents(x[1])))!==cents(String(f.total)))f.wrong.push('categories and total');
   left.querySelectorAll('h1,h2,button,.card,.bar,.rows,p.center').forEach(e=>e.remove());
-  return {facts:JSON.stringify(f),parts:[...all('.quick').map(e=>e.innerHTML),...all('.rows>li',rows).map(e=>e.outerHTML)].join('\\n'),rest:clean(left.textContent)}};
-const factsOf=(root,sameHome)=>root.querySelector('.envelopes')?sameHome?null:homeOf(root):root.querySelector('#spending-results')?spendingOf(root):null;`;
+  return {facts:JSON.stringify(f),parts:[...all('.quick').map(e=>e.innerHTML),...all('.rows>li',rows).map(e=>e.outerHTML)].join('\\n'),rest:clean(left.textContent)}};`;
+/**
+ * The same for every step of Payday, from its old layout (up to 1.26.0) or its new one (since 1.27.0). Recent paychecks, and the list to pick who gets less, have to be the same letter for letter.
+ * `wrong` says where the new page disagrees with itself: the totals, the folded line, the colored bar, what is left to split, and the number of the step.
+ */
+export const PAYDAY = `const paydayOf=(root)=>{
+  const all=(s,e=root)=>[...e.querySelectorAll(s)],one=(s,e=root)=>e.querySelector(s),clean=(x)=>x.replace(/\\s+/g,' ').trim(),say=(e)=>e?clean(e.textContent):null,cents=(x)=>Math.round(Number(x.replace(/[$,]/g,''))*100),sum=(list)=>list.reduce((n,x)=>n+x,0),money=(c)=>'$'+(c/100).toFixed(2).replace(/\\B(?=(\\d{3})+\\.)/g,',');
+  const now=!!one('.pay'),es=document.documentElement.lang==='es',left=root.cloneNode(true),drop=(s)=>all(s,left).forEach(e=>e.remove()),f={wrong:[]},no=(x)=>f.wrong.push(x),parts=[];
+  f.step=one('[data-form=pay-amount]')?'amount':one('[data-form=pay-ask]')?'ask':one('[data-act=pay-short]')?'short':'check';
+  f.buttons=all('button').map(e=>[{...e.dataset},say(e),e.disabled,e.type,e.classList.contains('main')]);parts.push(...all('button').map(e=>e.cloneNode(false).outerHTML));f.error=say(one('.error[role]'));
+  const named=(e)=>e.getAttribute('aria-label')??say(one('span',e.closest('label'))),box=(e)=>[named(e),...['name','type','inputmode','autocomplete','placeholder','max'].map(a=>e.getAttribute(a)),e.value];f.boxes=all('input').map(box);
+  const pieces=all('.stripe i').map(e=>({color:e.style.getPropertyValue('--c'),empty:e.matches('.empty'),cents:Number(e.getAttribute('style').match(/flex-grow:(\\d+)/)[1])})),who=(e)=>[say(one('.icon',e)),one('.icon',e)?.getAttribute('style'),say(one('.title',e))];
+  if(now){const m=say(one('.step'))?.match(/^(?:Step|Paso) (\\d) (?:of|de) (\\d)$/);if(!m||+m[1]!==({amount:1,ask:2}[f.step]??+m[2])||f.step==='ask'&&+m[2]!==3||+m[2]<2||+m[2]>3)no('step: '+say(one('.step')))}
+  if(f.step!=='amount'){if(now){const [read,seen]=[...one('.big').children].map(say);f.pay=read===seen?read:[read,seen]}else f.pay=say(one('h1')).match(/\\$[\\d,.]+/)[0]}
+  if(f.step==='amount'){
+    f.schedule=say(now?one('.dates + p'):one('.field small'));f.headings=all('h2').map(say);f.none=say(one('.card.muted'));f.change=say([...root.querySelectorAll(now?'.pay>p.small':':scope>p.small')][0]);
+    const lists=all('.rows').filter(e=>e.children.length),recent=lists.find(e=>one('.void,[data-act=undo-payday]',e));if(recent)parts.push(...[...recent.children].map(e=>e.outerHTML));const rules=lists.find(e=>e!==recent);
+    f.rules=rules?all('.row',rules).map(e=>{const own=one('.row>.num',e)??(e.lastElementChild.matches('.num')?e.lastElementChild:null),sub=say(one('.sub',e));return [...who(e),!now||!own?sub:say(own)+(es?' cada día de pago':' each payday')+(sub?', '+sub[0].toLowerCase()+sub.slice(1):'')]}):[];
+    if(now){if(!/\\S/.test(say(one('.next strong'))??''))no('no next payday');const fixed=rules?all('.row>.num',rules).map(e=>cents(say(e))):[],head=rules&&one('.day',rules);if(!!fixed.length!==!!head||head&&cents(say(one('.num',head)))!==sum(fixed))no('fixed total');
+      const more=rules&&one('details',rules);if(more&&(+say(one('summary',more)).match(/^\\d+/)[0]!==all('li',more).length||fixed.length-all('li',more).length!==3)||!more&&fixed.length>4)no('more')}
+  }else if(f.step==='ask'){f.used=null;const typed=sum(f.boxes.map(x=>/^\\$?[\\d,]*\\.?\\d*$/.test(x.at(-1))&&/\\d/.test(x.at(-1))?cents(x.at(-1)):0));let available;
+    if(now){const amount=cents(say(one('.left strong'))),note=say(one('.left + p'))??'',cut=note.match(/^(?:You still need to cut|Todavía tienes que quitar) (\\$[\\d.,]+)\\.$/),empty=pieces.filter(x=>x.empty);available=cut?typed-cents(cut[1]):amount+typed;
+      if(!cut&&!/^(?:The fixed amounts use|Las cantidades fijas usan|The rest goes to .*\\.$|Lo que quede va a .*\\.$|$)/.test(note))no('note: '+note);if(/^(?:The fixed|Las cantidades)/.test(note)){f.used=note;available=0}
+      if(empty.length!==(amount?1:0)||sum(empty.map(x=>x.cents))!==amount||!cut&&!f.used&&sum(pieces.map(x=>x.cents))!==cents(String(f.pay)))no('bar');all('.asks .row').forEach((e,i)=>{if(!f.boxes[i][0].includes(say(one('.title',e))))no('name of a box')})
+    }else{const text=say(one('form>p.muted'));available=text.match(/\\$[\\d.,]+[^$]*$/)?cents(text.match(/\\$([\\d.,]*\\d)/)[1]):0;if(!available)f.used=text}
+    f.available=available>0?money(available):null;if(!f.available&&now&&!f.used)f.used=es?'Las cantidades fijas usan todo este pago. Deja esto en 0, a menos que quieras darle menos a otro sobre.':'The fixed amounts use up this whole check. Leave this at 0 unless you want to give another envelope less.';
+  }else if(f.step==='short'){f.message=say(one(now?'.warn':'.notice'));f.heading=say(one('h2'));parts.push(...all('.rows>li').map(e=>e.outerHTML))}
+  else{const list=one('.rows'),total=now?one('.day',list):list.lastElementChild;f.when=say(one(now?'.inside>p.small':':scope>p.muted'));f.twice=say(one(now?'.warn':'.notice'));f.nowhere=say(one('.error:not([role])'));f.total=[say(total.firstElementChild.matches('.row')?total.firstElementChild.firstElementChild:total.firstElementChild),say(one('.num',total))];
+    f.lines=[...list.children].filter(e=>e!==total).map(e=>[...who(e),say(one('.sub',e))??(es?'Día de pago':'Payday'),say(one('.num:last-child',e))]);
+    if(now){const lines=all('.slim .row').map(e=>[one('.icon',e).getAttribute('style').match(/--c:([^;]+)/)[1],cents(say(one('strong.num',e)))]),by=new Map();for(const [c,n] of lines)if(n)by.set(c,(by.get(c)??0)+n);const shown=new Map();for(const x of pieces)if(!x.empty)shown.set(x.color,(shown.get(x.color)??0)+x.cents);const free=cents(f.nowhere?.match(/\\$[\\d.,]*\\d/)?.[0]??'0');
+      if(sum(lines.map(x=>x[1]))!==cents(f.total[1])||cents(f.total[1])+free!==cents(String(f.pay)))no('total');if(JSON.stringify([...by].sort())!==JSON.stringify([...shown].sort())||sum(pieces.filter(x=>x.empty).map(x=>x.cents))!==free)no('bar')}}
+  drop(now?'.slip-top,.big,.left,.left+p,.dates,.dates+p,.rows,.warn,.pay>p.small,.inside>p.small':'.field,.notice,.rows,form>p.muted,:scope>p.small,:scope>p.muted');drop('h1,h2,button,.card.muted,.error');
+  return {facts:JSON.stringify(f),parts:parts.join('\\n'),rest:clean(left.textContent)}};
+/* \`same\` names the screens that have to be the same in full, such as 'home spending'. */
+const factsOf=(root,same='')=>root.querySelector('.envelopes')?same.includes('home')?null:homeOf(root):root.querySelector('#spending-results')?same.includes('spending')?null:spendingOf(root):root.querySelector('[data-form^=pay-],[data-act=pay-short],[data-act=pay-save]')?paydayOf(root):null;`;
 /** A screen is only looked at once every save has finished, from its encryption until the database closes. A computer's disk can pause for seconds, and then the screen from before the tap would still show. */
 export const WATCH = `let saving=0,last=-1e9;const begin=()=>{let open=true;saving++;return()=>{if(open){open=false;saving--;last=performance.now()}}},saved=()=>!saving&&performance.now()-last>100;
 const seal=crypto.subtle.encrypt.bind(crypto.subtle);Object.defineProperty(crypto.subtle,'encrypt',{configurable:true,value:async(...x)=>{const end=begin();try{return await seal(...x)}finally{end()}}});
 const openDb=IDBFactory.prototype.open;IDBFactory.prototype.open=function(...x){const end=begin(),r=openDb.apply(this,x);r.addEventListener('error',end);r.addEventListener('success',()=>{const db=r.result,close=db.close.bind(db);db.close=()=>{close();end()}});return r};
 `;
-export const TOOLS = `${HOME}${SPENDING}const log=[],html=[],taps={};let step='';
+export const TOOLS = `${HOME}${SPENDING}${PAYDAY}const log=[],html=[],taps={};let step='';
   const settle=async()=>{await w(120);await until(()=>!q('#sheet form')?.dataset.busy);await w(120)};
   ${WATCH}
-  const see=async()=>{await until(saved,30000);log.push([step,q('#sheet').open?q('#sheet').innerText:'',message,q('#main').innerText]);const home=factsOf(q('#main'),window.sameHome);html.push([step,q('#sheet').innerHTML,q('#main').innerHTML,q('#tabs').innerHTML,home?home.facts+home.rest:'',home?home.parts:''])};
+  const see=async()=>{await until(saved,30000);log.push([step,q('#sheet').open?q('#sheet').innerText:'',message,q('#main').innerText]);const home=factsOf(q('#main'),window.same);html.push([step,q('#sheet').innerHTML,q('#main').innerHTML,q('#tabs').innerHTML,home?home.facts+home.rest:'',home?home.parts:''])};
   const tap=async(s)=>{const el=typeof s==='function'?s():q(s);if(!el)throw new Error(step+': nothing to tap at '+s);taps[step]=(taps[step]??0)+1;const n=said;el.click();await settle();
     if(s===yes||/act=(undo|quick|bring-back)\\]/.test(s))await until(()=>said>n||asks()||s===yes&&q('#sheet').open);await see()};
   const yes='#sheet form button.main,#sheet form button.danger',asks=()=>q('#sheet').open&&q('#sheet .pair [data-act=close]');

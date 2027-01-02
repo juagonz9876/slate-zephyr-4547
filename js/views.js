@@ -249,46 +249,96 @@ const line = (state, envelopeId, cents, sub) => {
 };
 const back = h`<button type="button" class="btn" data-act="pay-back">${t.paydayPage.back}</button>`;
 
+/** The open envelope at the top of every step: the paycheck is a slip of paper coming out of it, with the step beside its name. */
+const openEnvelope = (state, step, slip, inside) => {
+  const steps = activeEnvelopes(state).some((e) => e.rule?.type === 'ask') ? 3 : 2; // choosing which envelope gets less is part of the last one
+  return h`<section class="pocket ${step === 'ask' ? 'low' : ''}"><div class="paper"><div class="slip"><div class="slip-top"><h1>${t.paydayPage.amount}</h1>
+    <span class="step small">${t.paydayPage.step({ amount: 1, ask: 2 }[step] ?? steps, steps)}</span></div>${slip}</div></div>
+    <div class="front"><div class="inside">${inside}</div></div></section>`;
+};
+
+const totalLine = (label, cents) => h`<li class="day"><h3>${label}</h3><strong class="num">${formatMoney(cents)}</strong></li>`;
+
+const FIXED_SHOWN = 4; // lines. With more, three envelopes and one line for the others, so Undo is never far. Envelopes that ask, and the one that gets the rest, always show
+/** Every rule, with its amount on the right, and what the fixed ones add up to. */
+function splitRules(state) {
+  const say = t.paydayPage;
+  const rules = orderedRules(state);
+  if (!rules.length) return h`<div class="card muted">${say.noRules}</div>`;
+  const isFixed = (e) => e.rule.type === 'fixed';
+  const fixed = rules.filter(isFixed);
+  const sendsTo = (e) => activeEnvelopes(state).find((x) => x.id === e.rule.overflowToId);
+  const row = (e) => {
+    const over = isFixed(e) && e.rule.capAtTarget ? sendsTo(e) : null;
+    const sub = !isFixed(e) ? describeRule(state, e) : !e.rule.capAtTarget ? '' : over ? say.stopsAndSends(formatMoney(e.targetCents), over.name) : say.stops(formatMoney(e.targetCents));
+    return h`<li><div class="row">${icon(e)}<span class="grow"><span class="title">${e.name}</span>${sub ? h`<span class="sub">${sub}</span>` : ''}</span>
+      ${isFixed(e) ? h`<span class="num">${formatMoney(e.rule.amountCents)}</span>` : ''}</div></li>`;
+  };
+  // An envelope that stops at its target, with nowhere to send the extra, can take less than its amount.
+  const canBeLess = fixed.some((e) => e.rule.capAtTarget && !sendsTo(e));
+  const top = fixed.length > FIXED_SHOWN ? fixed.slice(0, FIXED_SHOWN - 1) : fixed;
+  const more = fixed.slice(top.length);
+  return h`<ul class="rows slim">${fixed.length ? totalLine(canBeLess ? say.fixedAtMost : say.fixedTotal, fixed.reduce((sum, e) => sum + e.rule.amountCents, 0)) : ''}
+    ${top.map(row)}${more.length ? h`<li><details class="more"><summary>${t.spendingPage.more(more.length)}</summary><ul>${more.map(row)}</ul></details></li>` : ''}
+    ${rules.filter((e) => !isFixed(e)).map(row)}</ul>`;
+}
+
+/** A picture of a split: a piece for each envelope, as long as its share. What has no envelope yet stays empty. The list says the same, so VoiceOver skips it. */
+function splitBar(state, lines, emptyCents) {
+  const shares = new Map();
+  for (const l of lines) if (l.amountCents) shares.set(l.envelopeId, (shares.get(l.envelopeId) ?? 0) + l.amountCents);
+  return h`<div class="stripe" style="--n:${shares.size + (emptyCents ? 1 : 0)}" aria-hidden="true">${[...shares].map(([id, cents]) => h`<i style="--c:${getEnvelope(state, id).color};flex-grow:${cents}"></i>`)}${
+    emptyCents ? h`<i class="empty" style="flex-grow:${emptyCents}"></i>` : ''}</div>`;
+}
+
+/** What is left to split, for the page and again after every letter typed. It only reads the plan from `previewPayday`, so it can't disagree with the review. */
+export function paySoFar(state, plan) {
+  const say = t.paydayPage;
+  const rest = plan.lines.find((l) => l.note === t.notes.paydayRest);
+  const left = rest?.amountCents ?? plan.unassignedCents;
+  const asked = plan.lines.some((l) => l.note === t.notes.paydayAsked);
+  const catchAll = activeEnvelopes(state).find((e) => e.rule?.type === 'remainder');
+  return h`${splitBar(state, plan.lines.filter((l) => l !== rest), left)}
+    <p class="left"><span>${say.left}</span> <strong class="num">${formatMoney(left)}</strong></p>
+    ${plan.availableCents <= 0 && !asked ? h`<p class="small">${say.usedUp}</p>`
+      : plan.shortfallCents ? h`<p class="small bad">${say.stillToCut(formatMoney(plan.shortfallCents))}</p>`
+        : catchAll ? h`<p class="small muted">${say.rest(catchAll.name)}</p>` : ''}`;
+}
+
 export function payday(state, form, plan, today) {
   const say = t.paydayPage;
   if (form.step === 'amount') {
     const recent = listPaydays(state).slice(0, 5);
-    return h`<h1>${t.nav.payday}</h1>
-      <form class="card stack" data-form="pay-amount" novalidate>
-        <label class="field"><span>${say.amount}</span>
-          <input class="money" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${form.payText}"></label>
-        <label class="field"><span>${t.date}</span><input type="date" name="date" value="${form.date}" max="${today}">
-          <small>${say.getPaid(describeSchedule(state.settings.paySchedule))}</small></label>
+    return h`<div class="pay"><form data-form="pay-amount" novalidate>${openEnvelope(state, form.step,
+      h`<input class="money" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="${say.amount}" value="${form.payText}">`,
+      h`<div class="dates"><label class="field"><span>${t.date}</span><input type="date" name="date" value="${form.date}" max="${today}"></label>
+          <p class="next"><span class="muted small">${t.homePage.nextPayday}</span> <strong>${showDate(nextPayday(state.settings.paySchedule, today), today)}</strong></p></div>
+        <p class="muted small">${say.getPaid(describeSchedule(state.settings.paySchedule))}</p>
         <p class="error" role="alert"></p>
-        <button class="btn main">${say.next}</button>
-      </form>
+        <button class="btn main">${say.next}</button>`)}</form>
       <h2>${say.split}</h2>
-      ${orderedRules(state).length ? '' : h`<div class="card muted">${say.noRules}</div>`}
-      <ul class="rows">${orderedRules(state).map((e) => h`<li><div class="row">${icon(e)}<span class="grow">
-        <span class="title">${e.name}</span><span class="sub">${describeRule(state, e)}</span></span></div></li>`)}</ul>
+      ${splitRules(state)}
       <p class="muted small" style="margin-top:8px">${say.changeRule}</p>
-      ${recent.length ? h`<h2>${say.recent}</h2><ul class="rows">${recent.map((p) => h`
+      ${recent.length ? h`<h2>${say.recent}</h2><ul class="rows recent">${recent.map((p) => h`
         <li><div class="row ${p.voided ? 'void' : ''}"><span class="grow"><span class="title num">${formatMoney(p.totalCents)}</span>
           <span class="sub">${showDate(p.date, today)}${p.voided ? ` · ${say.undone}` : ''}</span></span>
           ${p.voided || !hasFeature(state, 'checklist') ? '' : checklistLink(state, p)}
-          ${p.voided ? '' : h`<button class="link" data-act="undo-payday" data-id="${p.groupId}" aria-label="${say.undoLabel(fullDate(p.date), formatMoney(p.totalCents))}">${t.undo}</button>`}</div></li>`)}</ul>` : ''}`;
+          ${p.voided ? '' : h`<button class="link" data-act="undo-payday" data-id="${p.groupId}" aria-label="${say.undoLabel(fullDate(p.date), formatMoney(p.totalCents))}">${t.undo}</button>`}</div></li>`)}</ul>` : ''}</div>`;
   }
 
-  const title = h`<h1>${say.paycheck(formatMoney(form.payCents))}</h1>`;
+  const amount = bigMoney(form.payCents);
   if (form.step === 'ask') {
     const asks = activeEnvelopes(state).filter((e) => e.rule?.type === 'ask');
-    return h`${title}<form class="card stack" data-form="pay-ask" novalidate>
-      <p class="muted">${plan.availableCents > 0
-        ? fill(say.leftToSplit, h`<strong class="num">${formatMoney(plan.availableCents)}</strong>`)
-        : say.usedUp}</p>
-      ${asks.map((e) => h`<label class="field"><span>${say.howMuch(e.name)}</span>
-        <input class="money" name="${e.id}" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${form.askText[e.id] ?? ''}"></label>`)}
+    return h`<div class="pay"><form data-form="pay-ask" novalidate>${openEnvelope(state, form.step, amount, h`<div id="pay-so-far">${paySoFar(state, plan)}</div>`)}
+      <h2>${say.eachOne}</h2>
+      <ul class="rows asks">${asks.map((e) => h`<li><label class="row">${icon(e)}<span class="grow title">${e.name}</span>
+        <input class="amount-box" name="${e.id}" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="${say.howMuch(e.name)}" value="${form.askText[e.id] ?? ''}"></label></li>`)}</ul>
       <p class="error" role="alert"></p>
-      <div class="pair">${back}<button class="btn main">${say.next}</button></div></form>`;
+      <div class="pair">${back}<button class="btn main">${say.next}</button></div></form></div>`;
   }
   if (form.step === 'short') {
-    return h`${title}<div class="notice alert"><strong>${say.tooSmall}</strong>
-        ${fill(say.stillToCut, h`<span class="num">${formatMoney(plan.shortfallCents)}</span>`)}</div>
+    return h`<div class="pay">${openEnvelope(state, form.step, amount, h`<p class="warn alert"><strong>${say.tooSmall}</strong>
+        ${fill(say.stillToCut, h`<span class="num">${formatMoney(plan.shortfallCents)}</span>`)}</p>`)}
       <h2>${say.whichLess}</h2>
       <ul class="rows">${plan.choices.map((c) => {
         const env = getEnvelope(state, c.envelopeId);
@@ -296,16 +346,18 @@ export function payday(state, form, plan, today) {
         return h`<li><button class="row" data-act="pay-short" data-id="${env.id}">${icon(env)}<span class="grow">
           <span class="title">${env.name}</span><span class="sub">${say.becomes(formatMoney(c.amountCents), formatMoney(c.amountCents - cut))}</span></span>
           <span class="num bad">${formatMoney(-cut)}</span></button></li>`;
-      })}</ul><div style="margin-top:14px">${back}</div>`;
+      })}</ul><div style="margin-top:14px">${back}</div></div>`;
   }
-  return h`${title}<p class="muted" style="margin-bottom:12px">${say.notSavedYet(showDate(form.date, today))}</p>
-    ${form.duplicate ? h`<div class="notice">${say.duplicate}</div>` : ''}
-    <ul class="rows">${plan.lines.filter((l) => l.amountCents || l.cutCents).map((l) => line(state, l.envelopeId, l.amountCents,
-      l.cutCents ? say.cutBy(l.note, formatMoney(l.cutCents)) : l.note))}
-      <li><div class="row"><strong class="grow">${say.total}</strong><strong class="num">${formatMoney(plan.lines.reduce((n, l) => n + l.amountCents, 0))}</strong></div></li></ul>
-    ${plan.unassignedCents ? h`<p class="error" style="margin-top:12px">${say.nowhere(formatMoney(plan.unassignedCents))}</p>` : ''}
-    <div class="pair" style="margin-top:14px">${back}
-      <button class="btn main" data-act="pay-save" ${plan.unassignedCents ? h`disabled` : ''}>${say.save}</button></div>`;
+  const lines = plan.lines.filter((l) => l.amountCents || l.cutCents);
+  return h`<div class="pay">${openEnvelope(state, form.step, amount, h`${splitBar(state, lines, plan.unassignedCents)}
+      <p class="muted small">${say.notSavedYet(showDate(form.date, today))}</p>
+      ${form.duplicate ? h`<p class="warn">${say.duplicate}</p>` : ''}
+      ${plan.unassignedCents ? h`<p class="error">${say.nowhere(formatMoney(plan.unassignedCents))}</p>` : ''}`)}
+    <h2>${say.split}</h2>
+    <ul class="rows slim">${totalLine(say.total, lines.reduce((sum, l) => sum + l.amountCents, 0))}
+      ${lines.map((l) => line(state, l.envelopeId, l.amountCents, l.cutCents ? say.cutBy(l.note, formatMoney(l.cutCents)) : l.note === t.notes.payday ? '' : l.note))}</ul>
+    <div class="pair save-bar">${back}
+      <button class="btn main" data-act="pay-save" ${plan.unassignedCents ? h`disabled` : ''}>${say.save}</button></div></div>`;
 }
 
 const orderedRules = (state) => ['fixed', 'ask', 'remainder']

@@ -842,6 +842,7 @@ export const TEXT = {
 
     paydayPage: {
       amount: 'Paycheck amount',
+      step: (step, steps) => `Step ${step} of ${steps}`,
       getPaid: (schedule) => `You get paid ${schedule}.`,
       next: 'Next',
       back: 'Back',
@@ -850,8 +851,13 @@ export const TEXT = {
       changeRule: 'Tap an envelope in Settings to change its rule.',
       recent: 'Recent paychecks',
       undone: 'undone',
-      paycheck: (amount) => `${amount} paycheck`,
-      leftToSplit: (amount) => `After the fixed amounts you have ${amount} left to split.`,
+      fixedTotal: 'Fixed amounts in total',
+      fixedAtMost: 'Fixed amounts, at most',
+      stops: (target) => `Stops at ${target}`,
+      stopsAndSends: (target, envelope) => `Stops at ${target}, extra goes to ${envelope}`,
+      left: 'Left to split',
+      rest: (envelope) => `The rest goes to ${envelope}.`,
+      eachOne: 'How much goes to each one?',
       usedUp: 'The fixed amounts use up this whole check. Leave this at 0 unless you want to give another envelope less.',
       howMuch: (envelope) => `How much goes to ${envelope} this payday?`,
       tooSmall: 'This check is too small for every rule.',
@@ -1638,6 +1644,7 @@ export const TEXT = {
       open: (version) => `Version ${version} · What’s new`,
       version: (version) => `Version ${version}`,
       versions: [
+        ['1.27.0', ['A clearer Payday: your next payday, the steps, and what is left as you type.']],
         ['1.26.0', ['A clearer Spending: your total at the top, and your purchases by day.']],
         ['1.25.0', ['A clearer Home: a summary at the top, and your envelopes easier to reach.']],
         ['1.24.0', ['Easier to see, tap and use with VoiceOver or a keyboard.']],
